@@ -44,7 +44,7 @@ $conn->query("
 
 $stmt = $conn->prepare(
     "SELECT COUNT(*) AS cnt FROM tbl_ai_chat_log
-      WHERE faculty_id = ? AND sent_at >= (NOW() - INTERVAL 1 DAY)"
+      WHERE faculty_id = ? AND sent_at >= (NOW() - INTERVAL 1 HOUR)"
 );
 $stmt->bind_param('s', $faculty_id);
 $stmt->execute();

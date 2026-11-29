@@ -4227,17 +4227,204 @@
 
     /* ── AI reservation mini-form ───────────────────────────────── */
     //
-    // Shown when the AI detects reservation intent (intent_reserve: true).
-    // Collects 4 inputs: campus, date, start time, end time.
-    // On slot selection, fetches available rooms from Component C.
-    // Room field is a searchable combobox, not a flat select.
-    // "Find & Reserve" navigates to the Facilities tab and opens
-    // the Reserve modal for the selected room pre-filled.
+    // Mini-form removed — replaced by conversational slot-filling.
+    // Reservation is now completed in-chat via showConfirmChips() → chat-reserve.php.
+    // This stub prevents any legacy reference from throwing.
     //
-    // This form does NOT submit any reservation itself.
-    // It only collects context and hands off to the existing Facilities UI.
-
     function showMiniForm(lastRow, prefill) {
+        // No-op: slot-filling handles reservation collection now.
+        setSending(false);
+    }
+
+    // ── Slot chip renderer ────────────────────────────────────────────────────
+    // Shows suggestion chips below the AI bubble and locks the input.
+    // chipOptions: string[] — the chip labels.
+    // onChipClick: function(label) — called when a chip is clicked.
+    // The "Exit reservation" chip always clears session slot state.
+    function showSlotChips(lastRow, chipOptions) {
+        var col = lastRow && lastRow.querySelector('.act-chat-col');
+        if (!col) { setSending(false); return; }
+
+        var chips = document.createElement('div');
+        chips.className = 'act-chat-chips act-slot-chips';
+        chips.id = 'actSlotChips';
+
+        chipOptions.forEach(function (label) {
+            var btn = document.createElement('button');
+            btn.className = 'act-chat-chip' + (label === 'Exit reservation' ? ' act-slot-exit-btn' : '');
+            btn.type = 'button';
+            btn.textContent = label;
+            btn.addEventListener('click', function () {
+                chips.remove();
+                if (label === 'Exit reservation') {
+                    _clearSlotSession(function () {
+                        var chatBody = document.getElementById('actAiChatBody');
+                        appendAiBubble(chatBody, 'No problem! Feel free to ask me anything else.');
+                        setSending(false);
+                    });
+                    return;
+                }
+                // Send the chip label as the next message
+                actAiSend(label);
+            });
+            chips.appendChild(btn);
+        });
+
+        col.appendChild(chips);
+        // Input stays locked — setSending(false) is NOT called here.
+        // It will be called after the chip click triggers actAiSend and the AI responds.
+    }
+
+    // ── Confirm chips for completed slot collection ───────────────────────────
+    function showSlotConfirmChips(lastRow, slotsPayload) {
+        var col = lastRow && lastRow.querySelector('.act-chat-col');
+        if (!col) { setSending(false); return; }
+
+        var chips = document.createElement('div');
+        chips.className = 'act-chat-chips act-slot-chips';
+
+        var confirmBtn = document.createElement('button');
+        confirmBtn.className = 'act-chat-chip act-cancel-confirm-btn';
+        confirmBtn.type = 'button';
+        confirmBtn.textContent = '✅ Yes, book it';
+        chips.appendChild(confirmBtn);
+
+        var changeBtn = document.createElement('button');
+        changeBtn.className = 'act-chat-chip';
+        changeBtn.type = 'button';
+        changeBtn.textContent = '🔄 Change something';
+        chips.appendChild(changeBtn);
+
+        var exitBtn = document.createElement('button');
+        exitBtn.className = 'act-chat-chip act-slot-exit-btn';
+        exitBtn.type = 'button';
+        exitBtn.textContent = '❌ Exit reservation';
+        chips.appendChild(exitBtn);
+
+        col.appendChild(chips);
+
+        var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+
+        confirmBtn.addEventListener('click', function () {
+            chips.remove();
+            setSending(true);
+            var chatBody = document.getElementById('actAiChatBody');
+            var typing = appendTyping(chatBody);
+
+            // First: find the best available room for the collected slots
+            fetch('room-reservation/api/check-slot-availability.php', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    csrf_token:  csrfMeta ? csrfMeta.getAttribute('content') : '',
+                    campus:      slotsPayload.campus,
+                    date:        slotsPayload.date,
+                    start_time:  slotsPayload.start,
+                    end_time:    slotsPayload.end,
+                }),
+                credentials: 'same-origin',
+            })
+            .then(function (r) { return r.json(); })
+            .then(function (roomData) {
+                var rooms = roomData.rooms || [];
+                if (rooms.length === 0) {
+                    typing.remove();
+                    appendAiBubble(chatBody, 'Sorry, no rooms are available for that slot anymore. Would you like to try a different time?');
+                    _clearSlotSession(function () { setSending(false); });
+                    return;
+                }
+                // Pick the first available room
+                var room = rooms[0];
+
+                // Now submit the reservation to chat-reserve.php
+                return fetch('room-reservation/api/chat-reserve.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        csrf_token:       csrfMeta ? csrfMeta.getAttribute('content') : '',
+                        room_id:          room.room_id,
+                        reservation_date: slotsPayload.date,
+                        start_time:       slotsPayload.start,
+                        end_time:         slotsPayload.end,
+                        purpose:          slotsPayload.purpose,
+                        attendees:        1,
+                    }),
+                    credentials: 'same-origin',
+                })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    typing.remove();
+                    if (d.status === 'success') {
+                        var statusLabel = d.final_status === 'Approved'
+                            ? 'confirmed ✓'
+                            : 'submitted — waiting for admin approval';
+                        appendAiBubble(chatBody,
+                            'Done! Your reservation for ' + room.room_name
+                            + ' (' + room.building_name + ') on '
+                            + slotsPayload.date + ' from '
+                            + slotsPayload.start + ' to ' + slotsPayload.end
+                            + ' is ' + statusLabel + '.'
+                        );
+                        // Refresh My Activity so the new reservation appears immediately
+                        if (window.PUPSyncActivity && typeof window.PUPSyncActivity.refresh === 'function') {
+                            window.PUPSyncActivity.refresh();
+                        }
+                        _clearSlotSession(function () { setSending(false); });
+                    } else {
+                        appendAiBubble(chatBody,
+                            'Could not complete the reservation: ' + (d.message || 'Unknown error.')
+                            + ' Would you like to try again or visit the Facilities tab?'
+                        );
+                        _clearSlotSession(function () { setSending(false); });
+                    }
+                });
+            })
+            .catch(function () {
+                typing.remove();
+                appendAiBubble(chatBody, 'Network error. Please check your connection and try again.');
+                setSending(false);
+            });
+        });
+
+        changeBtn.addEventListener('click', function () {
+            chips.remove();
+            _clearSlotSession(function () {
+                var chatBody = document.getElementById('actAiChatBody');
+                appendAiBubble(chatBody, 'No problem — let\'s start over. What would you like to change?');
+                setSending(false);
+            });
+        });
+
+        exitBtn.addEventListener('click', function () {
+            chips.remove();
+            _clearSlotSession(function () {
+                var chatBody = document.getElementById('actAiChatBody');
+                appendAiBubble(chatBody, 'Reservation cancelled. Feel free to ask me anything else!');
+                setSending(false);
+            });
+        });
+    }
+
+    // ── Clear slot session via PHP ─────────────────────────────────────────────
+    function _clearSlotSession(callback) {
+        _resetFlowId();  // next reservation gets a fresh flow ID
+        var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+        fetch('room-reservation/api/ai-slots-clear.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ csrf_token: csrfMeta ? csrfMeta.getAttribute('content') : '' }),
+            credentials: 'same-origin',
+        })
+        .catch(function () { /* silently ignore — session will expire anyway */ })
+        .finally(function () { if (typeof callback === 'function') callback(); });
+    }
+
+    /* ── AI reservation mini-form (original — now a no-op stub above) ─────── */
+    function _wireMiniForm() { /* no-op — kept so no reference throws */ }
+    var _miniFormRooms = [];
+    var _miniFormRoomSelected = false;
+
+    function showMiniForm_legacy(lastRow, prefill) {
         // The form is rendered as a new standalone row in the chat body,
         // not inside the AI text bubble's column — this keeps the AI response
         // text separate and above the form, never interleaved.
@@ -4576,6 +4763,19 @@
     }
 
     /* ── Main send function ──────────────────────────────────────── */
+    // Flow ID — generated once per reservation attempt, sent with every message
+    // so the server can detect when a new attempt starts on a stale session.
+    var _aiFlowId = '';
+    function _getOrCreateFlowId() {
+        if (!_aiFlowId) {
+            _aiFlowId = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        }
+        return _aiFlowId;
+    }
+    function _resetFlowId() {
+        _aiFlowId = '';
+    }
+
     function actAiSend(prefill) {
 
         var input = document.getElementById('actAiInput');
@@ -4585,7 +4785,11 @@
         var body = document.getElementById('actAiChatBody');
         if (!body) return;
 
-        if (document.getElementById('actAiSendBtn') &&
+        // If the message came from a chip (prefill is set), always allow it through —
+        // chips are the intended way to respond when the input is locked.
+        // Only block free-text sends when the button is disabled.
+        var isChipSend = !!prefill;
+        if (!isChipSend && document.getElementById('actAiSendBtn') &&
             document.getElementById('actAiSendBtn').disabled) return;
 
         removeChips();
@@ -4627,7 +4831,7 @@
         fetch('room-reservation/api/room-assistant.php', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ message: msg, csrf_token: csrfToken, history: historyMessages }),
+            body: JSON.stringify({ message: msg, csrf_token: csrfToken, history: historyMessages, flow_id: _getOrCreateFlowId() }),
             credentials: 'same-origin',
         })
             .then(function (r) {
@@ -4655,23 +4859,22 @@
                 var lastRow = appendAiBubble(body, data.reply);
                 if (typeof data.remaining === 'number') updateCounter(data.remaining);
 
-                // Campus disambiguation chips (availability queries)
-                if (data.ask_campus) {
-                    var col = lastRow && lastRow.querySelector('.act-chat-col');
-                    if (col) {
-                        var chips = document.createElement('div');
-                        chips.className = 'act-chat-chips act-campus-chips';
-                        chips.innerHTML =
-                            '<button class="act-chat-chip" data-chip="PUP Main">🏫 PUP Main</button>' +
-                            '<button class="act-chat-chip" data-chip="PUP CITE">🏛 PUP CITE</button>';
-                        col.appendChild(chips);
-                    }
+                // Slot-filling: AI returned chip options (input stays locked)
+                if (data.chip_options && data.chip_options.length > 0) {
+                    showSlotChips(lastRow, data.chip_options);
+                    // Do NOT call setSending(false) — input stays locked until a chip is clicked
+                    return;
                 }
 
-                // Reservation intent — show 4-field mini-form with optional AI prefill
-                if (data.intent_reserve) {
-                    showMiniForm(lastRow, data.reserve_prefill || {});
-                    // Keep send disabled until form is cancelled or submitted
+                // All slots filled — show book/change/exit confirm chips
+                if (data.intent_slots_complete && data.slots_payload) {
+                    showSlotConfirmChips(lastRow, data.slots_payload);
+                    return;
+                }
+
+                // Faculty exited the reservation flow — just re-enable input
+                if (data.intent_slots_exit) {
+                    setSending(false);
                     return;
                 }
 
