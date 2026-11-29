@@ -3,7 +3,7 @@ name: Deploy PUPSync to Staging
 on:
   push:
     branches:
-      - Napiza
+      - staging
 
 jobs:
   deploy:
