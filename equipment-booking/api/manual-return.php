@@ -60,7 +60,7 @@ $adminId = admin_current_id($conn);
 try {
     $conn->begin_transaction();
     $find = $conn->prepare(
-        "SELECT id, faculty_id, faculty_name, equipment_name, status, borrow_qty, stock_applied
+        "SELECT id, faculty_id, faculty_name, equipment_name, status, borrow_qty, stock_applied, batch_id
            FROM tbl_requests WHERE id = ? LIMIT 1 FOR UPDATE"
     );
     if (!$find) throw new RuntimeException('Could not read the loan record.');
@@ -80,11 +80,12 @@ try {
 
     $returnedAt = date('Y-m-d H:i:s');
     $update = $conn->prepare(
-        "UPDATE tbl_requests SET status = 'Returned', returned_at = ?, return_token = NULL
+        "UPDATE tbl_requests SET status = 'Returned', returned_at = ?, return_token = NULL,
+                return_condition = ?
           WHERE id = ? AND status IN ('Approved', 'On Loan', 'Overdue')"
     );
     if (!$update) throw new RuntimeException('Could not update the loan record.');
-    $update->bind_param('si', $returnedAt, $requestId);
+    $update->bind_param('ssi', $returnedAt, $condition, $requestId);
     $update->execute();
     if ($update->affected_rows !== 1) {
         $update->close();
@@ -93,8 +94,9 @@ try {
     $update->close();
 
     // Do not add stock for a future booking that has never taken stock out.
+    // A 'Missing' item never came back, so its stock is not restored (same rule as the QR return).
     $returnQty = ((int)$loan['stock_applied'] === 1) ? max(1, (int)$loan['borrow_qty']) : 0;
-    if ($returnQty > 0) {
+    if ($returnQty > 0 && !in_array($condition, ['Missing', 'Damaged'], true)) {
         $stock = $conn->prepare('UPDATE tbl_inventory SET quantity = quantity + ? WHERE item_name = ?');
         if (!$stock) throw new RuntimeException('Could not restore inventory.');
         $stock->bind_param('is', $returnQty, $loan['equipment_name']);
@@ -122,7 +124,7 @@ try {
     }
 
     $details = 'Condition: ' . $condition . ($notes === '' ? '' : "\nNotes: " . $notes);
-    $reason = 'Equipment returned manually by an administrator.';
+    $reason = 'Equipment returned manually by an administrator - condition: ' . $condition;
     $log = $conn->prepare(
         "INSERT INTO tbl_arbitration_log
             (request_id, borrower_id, borrower_name, equipment_name, decision, rule_applied, reason, override_by, override_by_id, override_reason, created_at)
@@ -137,11 +139,28 @@ try {
     $log->execute();
     $log->close();
 
+    // Damaged / Missing: tell the faculty on their account, same as the QR return does.
+    if (in_array($condition, ['Damaged', 'Missing'], true)) {
+        $noticeTitle = ($condition === 'Missing' ? 'Missing Item Reported' : 'Damaged Item Reported') . ': ' . $loan['equipment_name'];
+        $noticeMsg   = 'Admin recorded your returned item "' . $loan['equipment_name'] . '" as ' . strtolower($condition)
+            . '. This has been flagged on your account and may affect future borrow requests. Contact the admin office if you believe this is an error.';
+        $notice = $conn->prepare(
+            "INSERT INTO tbl_faculty_admin_notice
+                (faculty_id, request_id, admin_id, admin_name, title, message, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, NOW())"
+        );
+        if ($notice) {
+            $notice->bind_param('siisss', $loan['faculty_id'], $requestId, $adminId, $adminName, $noticeTitle, $noticeMsg);
+            $notice->execute();
+            $notice->close();
+        }
+    }
+
     $conn->commit();
     admin_log_activity(
         $conn,
         'request',
-        'Recorded manual return: ' . $loan['equipment_name'] . ' (' . $loan['faculty_name'] . ')',
+        'Returned ' . $loan['equipment_name'] . ' (' . $condition . ') - ' . $loan['faculty_name'] . ' [manual]',
         null,
         ['action' => 'request_returned', 'ref_type' => 'request', 'ref_id' => $requestId]
     );
@@ -152,6 +171,27 @@ try {
         header('Location: ../../admin-dashboard.php?view=inventory&manual_return=1#tab-inventory', true, 303);
         exit;
     }
+    // Check if this request was part of a bundle and count still-active siblings.
+    $bundleRemaining = 0;
+    $bundleTotal     = 0;
+    $batchId = trim((string)($loan['batch_id'] ?? ''));
+    if ($batchId !== '') {
+        $bsCount = $conn->prepare(
+            "SELECT
+               COUNT(*) AS total,
+               SUM(CASE WHEN status IN ('Approved','On Loan','Overdue') THEN 1 ELSE 0 END) AS remaining
+             FROM tbl_requests WHERE batch_id = ?"
+        );
+        if ($bsCount) {
+            $bsCount->bind_param('s', $batchId);
+            $bsCount->execute();
+            $bsRow = $bsCount->get_result()->fetch_assoc();
+            $bsCount->close();
+            $bundleTotal     = (int)($bsRow['total']     ?? 0);
+            $bundleRemaining = (int)($bsRow['remaining'] ?? 0);
+        }
+    }
+
     while (ob_get_level() > 0) ob_end_clean();
     http_response_code(200);
     $retTs = strtotime($returnedAt) ?: time();
@@ -165,6 +205,8 @@ try {
         'returned_time'     => date('g:i A', $retTs),
         'handled_by'        => $adminName,
         'handled_label'     => date('M j, g:i A', $retTs),
+        'bundle_remaining'  => $bundleRemaining,
+        'bundle_total'      => $bundleTotal,
     ]);
     exit;
 } catch (Throwable $e) {

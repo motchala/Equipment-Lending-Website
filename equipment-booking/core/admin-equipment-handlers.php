@@ -302,7 +302,20 @@ if (isset($_POST['update_item'])) {
     $category  = $_POST['category'];
     $qty       = intval($_POST['quantity']);
     $campus_id = max(1, (int)($_POST['campus_id'] ?? 1));
-    $condition = equipment_condition_from_qty($qty);
+
+    // Preserve Damaged or Missing — do not let a quantity-derived value overwrite
+    // a condition that was written by a return and needs admin attention.
+    $cur_cond_stmt = $conn->prepare("SELECT `condition` FROM tbl_inventory WHERE item_id = ? LIMIT 1");
+    $cur_cond_stmt->bind_param('i', $item_id);
+    $cur_cond_stmt->execute();
+    $cur_cond_row  = $cur_cond_stmt->get_result()->fetch_assoc();
+    $cur_cond_stmt->close();
+    $existing_cond = $cur_cond_row['condition'] ?? 'Good';
+    if (in_array($existing_cond, ['Damaged', 'Missing'], true)) {
+        $condition = $existing_cond;
+    } else {
+        $condition = equipment_condition_from_qty($qty);
+    }
     $remarks   = trim($_POST['remarks'] ?? '');
 
     // Duplicate name check — exclude the item being edited

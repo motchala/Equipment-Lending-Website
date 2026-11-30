@@ -413,7 +413,7 @@
                                         $inv_qty        = (int)$item['quantity'];
                                         $inv_total      = (int)($inv_total_stock_map[$item['item_name']] ?? $inv_qty);
                                         $inv_cond       = $item['condition'] ?? 'Good';
-                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : 'good');
+                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : (($inv_cond === 'Damaged') ? 'damaged' : (($inv_cond === 'Missing') ? 'missing' : 'good')));
                                         if ($inv_qty === 0) {
                                             $inv_stockClass = 'none';
                                         } elseif ($inv_qty <= 2) {
