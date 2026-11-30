@@ -72,10 +72,10 @@ if ($session_token === '' || $submitted_token === '' ||
 // ── 8. Load API keys ──────────────────────────────────────────────────────────
 require_once __DIR__ . '/../../config/env.php';
 load_env();
-$groq_key = trim((string)($_ENV['GROQ_API_KEY'] ?? ''));
+$groq_key = trim((string)($_ENV['OPENAI_API_KEY'] ?? ''));
 
 if ($groq_key === '') {
-    error_log('[PUPSync AI] GROQ_API_KEY is not set in .env');
+    error_log('[PUPSync AI] OPENAI_API_KEY is not set in .env');
     chat_respond(503, 'error', 'The AI assistant is temporarily unavailable.');
 }
 
@@ -1260,7 +1260,7 @@ PROMPT;
 $system_prompt .= $intent_gate;
 
 // ── 15. Call Groq ─────────────────────────────────────────────────────────────
-$groq_url = 'https://api.groq.com/openai/v1/chat/completions';
+$groq_url = 'https://api.openai.com/v1/chat/completions';
 
 // Use server-side session history (authoritative) — ignore JS-submitted history.
 // Session history already includes the current user message (added in step 11c).
@@ -1277,9 +1277,9 @@ $api_messages = array_merge(
 );
 
 $groq_request_body = json_encode([
-    'model'       => 'openai/gpt-oss-120b',
+    'model'       => 'gpt-4o-mini',
     'messages'    => $api_messages,
-    'max_tokens'  => 800,
+    'max_tokens'  => 1000,
     'temperature' => 0.7,
 ]);
 
@@ -1350,6 +1350,21 @@ if ($reply === '') {
 $chip_options  = [];
 $intent_locked = false; // true = lock input, waiting for chip
 
+// Fallback: detect bracket-format chips [Option text] in the reply
+// The AI sometimes uses this format instead of CHIP_OPTIONS_START/END
+function extract_bracket_chips(string $text): array {
+    $chips = [];
+    if (preg_match_all('/\[([^\]]{2,60})\]/', $text, $bm)) {
+        foreach ($bm[1] as $label) {
+            $label = trim($label);
+            // Skip markdown-style links or empty labels
+            if ($label === '' || str_starts_with($label, 'http')) continue;
+            $chips[] = $label;
+        }
+    }
+    return $chips;
+}
+
 // Safety net: if reply was truncated mid-chip-block, strip the partial block
 // and do NOT lock the input — better to unlock than to leave the faculty stuck
 if (str_contains($reply, 'CHIP_OPTIONS_START') && !str_contains($reply, 'CHIP_OPTIONS_END')) {
@@ -1362,6 +1377,19 @@ if (preg_match('/CHIP_OPTIONS_START\s*(.*?)\s*CHIP_OPTIONS_END/s', $reply, $co_m
     $chip_options = array_values($raw_opts);
     $reply = trim(preg_replace('/CHIP_OPTIONS_START.*?CHIP_OPTIONS_END/s', '', $reply));
     $intent_locked = true;
+}
+
+// Fallback chip detection: if no CHIP_OPTIONS block was found but the reply
+// contains bracket-format options [like this], extract them as chips
+if (empty($chip_options) && $intent_slot_question === null) {
+    $bracket_chips = extract_bracket_chips($reply);
+    if (count($bracket_chips) >= 2) {
+        $chip_options = $bracket_chips;
+        // Strip the bracket text from the reply so it doesn't show twice
+        $reply = trim(preg_replace('/\[[^\]]{2,60}\]/', '', $reply));
+        $reply = trim(preg_replace('/\n{3,}/', "\n\n", $reply));
+        $intent_locked = true;
+    }
 }
 
 // INTENT:slot_question:{slot} — AI is asking for a specific slot
