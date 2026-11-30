@@ -4256,6 +4256,7 @@
             btn.textContent = label;
             btn.addEventListener('click', function () {
                 chips.remove();
+
                 if (label === 'Exit reservation') {
                     _clearSlotSession(function () {
                         var chatBody = document.getElementById('actAiChatBody');
@@ -4264,15 +4265,26 @@
                     });
                     return;
                 }
-                // Send the chip label as the next message
+
+                // "You choose" — unlock input locally, zero credits used
+                if (label === 'You choose') {
+                    var chatBody = document.getElementById('actAiChatBody');
+                    appendAiBubble(chatBody,
+                        'Sure! Type your preferred start time and duration '
+                        + '(e.g. "9:00 AM, 2 hours" or "14:00 to 16:00").'
+                    );
+                    setSending(false); // unlock input
+                    return;
+                }
+
+                // All other chips — send to AI
                 actAiSend(label);
             });
             chips.appendChild(btn);
         });
 
         col.appendChild(chips);
-        // Input stays locked — setSending(false) is NOT called here.
-        // It will be called after the chip click triggers actAiSend and the AI responds.
+        setSending(false);
     }
 
     // ── Confirm chips for completed slot collection ───────────────────────────
@@ -4302,6 +4314,7 @@
         chips.appendChild(exitBtn);
 
         col.appendChild(chips);
+        setSending(false);
 
         var csrfMeta = document.querySelector('meta[name="csrf-token"]');
 
@@ -4329,8 +4342,27 @@
                 var rooms = roomData.rooms || [];
                 if (rooms.length === 0) {
                     typing.remove();
-                    appendAiBubble(chatBody, 'Sorry, no rooms are available for that slot anymore. Would you like to try a different time?');
-                    _clearSlotSession(function () { setSending(false); });
+                    // Keep campus and date slots — only clear time and purpose
+                    // so the faculty can pick a different time without starting over
+                    var csrfForPartial = document.querySelector('meta[name="csrf-token"]');
+                    fetch('room-reservation/api/ai-slots-clear.php', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            csrf_token: csrfForPartial ? csrfForPartial.getAttribute('content') : ''
+                        }),
+                        credentials: 'same-origin',
+                    }).catch(function () {});
+                    _resetFlowId();
+                    appendAiBubble(chatBody,
+                        'No rooms are free at '
+                        + slotsPayload.start + '–' + slotsPayload.end
+                        + ' on ' + slotsPayload.date
+                        + ' at ' + (slotsPayload.campus === 'cite' ? 'PUP CITE' : 'PUP Main')
+                        + '. This slot was taken while we were chatting. '
+                        + 'To try again, type "reserve me a room" — your campus preference is remembered.'
+                    );
+                    setSending(false);
                     return;
                 }
                 // Pick the first available room
@@ -4785,11 +4817,7 @@
         var body = document.getElementById('actAiChatBody');
         if (!body) return;
 
-        // If the message came from a chip (prefill is set), always allow it through —
-        // chips are the intended way to respond when the input is locked.
-        // Only block free-text sends when the button is disabled.
-        var isChipSend = !!prefill;
-        if (!isChipSend && document.getElementById('actAiSendBtn') &&
+        if (document.getElementById('actAiSendBtn') &&
             document.getElementById('actAiSendBtn').disabled) return;
 
         removeChips();
@@ -5040,6 +5068,7 @@
         chips.appendChild(neverMindBtn);
 
         col.appendChild(chips);
+        setSending(false);
     }
 
     window.actAiSend = actAiSend;

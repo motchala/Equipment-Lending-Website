@@ -891,6 +891,168 @@ $all_slots_filled = empty($missing_slots) && !empty($slots['campus'])
 // Max hours cap: use the system rule directly (configured in Settings → Arbitration)
 $effective_max_hours = $rule_max_hours;
 
+// ── Live available time slots (queried when campus + date are both known) ─────
+// Only fetch when we are at the time-collection step (campus and date confirmed,
+// time not yet set). This avoids wasting a DB query on every message.
+$ctx_live_slots = '';
+$live_slots_data = [];
+if (!empty($slots['campus']) && !empty($slots['date'])
+    && empty($slots['start']) && empty($slots['end'])) {
+
+    $slot_campus_id = ($slots['campus'] === 'cite') ? 2 : 1;
+    $slot_date      = $slots['date'];
+    $slot_res_rooms = [];
+
+    // Get bookable room IDs for this campus
+    $slr = $conn->prepare(
+        "SELECT r.room_id FROM tbl_rooms r
+           JOIN tbl_buildings b ON b.building_id = r.building_id
+          WHERE b.campus_id = ? AND r.status = 'Available' AND r.is_archived = 0"
+    );
+    $slr->bind_param('i', $slot_campus_id);
+    $slr->execute();
+    $slot_res_rooms = array_column($slr->get_result()->fetch_all(MYSQLI_ASSOC), 'room_id');
+    $slr->close();
+
+    if (!empty($slot_res_rooms)) {
+        $slot_blocked = [];
+        $slot_ph      = implode(',', array_fill(0, count($slot_res_rooms), '?'));
+        $slot_types   = str_repeat('i', count($slot_res_rooms));
+
+        // Approved reservations
+        require_once __DIR__ . '/../core/room-buffer.php';
+        $slot_holds = ps_room_buffer_ensure_column($conn)
+            ? "(status = 'Approved' OR (status = 'Waiting' AND buffer_until IS NOT NULL))"
+            : "status = 'Approved'";
+        // Safe: room IDs are cast to int, date is validated YYYY-MM-DD format above
+        $safe_room_ids_res = implode(',', array_map('intval', $slot_res_rooms));
+        $safe_date_res     = $conn->real_escape_string($slot_date);
+        $res_result = $conn->query(
+            "SELECT room_id,
+                    HOUR(start_time)*60+MINUTE(start_time) AS sm,
+                    HOUR(end_time)*60+MINUTE(end_time)     AS em
+               FROM tbl_room_reservations
+              WHERE room_id IN ({$safe_room_ids_res})
+                AND reservation_date = '{$safe_date_res}'
+                AND {$slot_holds}"
+        );
+        if ($res_result) {
+            foreach ($res_result->fetch_all(MYSQLI_ASSOC) as $row) {
+                $slot_blocked[(int)$row['room_id']][] = [(int)$row['sm'], (int)$row['em']];
+            }
+        }
+
+        // Class schedule
+        try {
+            $slot_dow = (int)(new DateTimeImmutable($slot_date, new DateTimeZone('Asia/Manila')))->format('N');
+            // Use direct integer interpolation — all values are cast to int, safe from injection
+            $safe_room_ids = implode(',', array_map('intval', $slot_res_rooms));
+            $safe_dow      = (int)$slot_dow;
+            $cs_result = $conn->query(
+                "SELECT room_id,
+                        HOUR(start_time)*60+MINUTE(start_time) AS sm,
+                        HOUR(end_time)*60+MINUTE(end_time)     AS em
+                   FROM tbl_class_schedule
+                  WHERE room_id IN ({$safe_room_ids})
+                    AND day_of_week = {$safe_dow}
+                    AND is_tba = 0"
+            );
+            if ($cs_result) {
+                foreach ($cs_result->fetch_all(MYSQLI_ASSOC) as $row) {
+                    $slot_blocked[(int)$row['room_id']][] = [(int)$row['sm'], (int)$row['em']];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[room-assistant] slot class check: ' . $e->getMessage());
+        }
+
+        // Build available slots
+        $slot_day_start = (int)substr(RoomRules::dayStart(), 0, 2);
+        $slot_day_end   = (int)substr(RoomRules::dayEnd(), 0, 2);
+        $now_manila_dt  = new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'));
+        $is_today_slot  = ($slot_date === $now_manila_dt->format('Y-m-d'));
+
+        for ($sh = $slot_day_start; $sh < $slot_day_end; $sh++) {
+            $sm = $sh * 60;
+            if ($is_today_slot) {
+                $cur = (int)$now_manila_dt->format('G') * 60 + (int)$now_manila_dt->format('i');
+                if ($sm <= $cur) continue;
+            }
+            $valid_durs = [];
+            for ($dur = 1; $dur <= min($effective_max_hours, $slot_day_end - $sh); $dur++) {
+                $em = $sm + $dur * 60;
+                if ($em > $slot_day_end * 60) break;
+                $free = false;
+                foreach ($slot_res_rooms as $rid) {
+                    $rblocked = $slot_blocked[$rid] ?? [];
+                    $ok = true;
+                    foreach ($rblocked as [$bs, $be]) {
+                        if ($bs < $em && $be > $sm) { $ok = false; break; }
+                    }
+                    if ($ok) { $free = true; break; }
+                }
+                if ($free) $valid_durs[] = $dur . 'h';
+                else break;
+            }
+            if (!empty($valid_durs)) {
+                $h = $sh % 12 ?: 12;
+                $ap = $sh < 12 ? 'AM' : 'PM';
+                $live_slots_data[] = [
+                    'start'     => sprintf('%02d:00', $sh),
+                    'label'     => "{$h}:00 {$ap}",
+                    'durations' => $valid_durs,
+                ];
+            }
+        }
+
+        if (empty($live_slots_data)) {
+            $ctx_live_slots = 'NO AVAILABLE SLOTS — all rooms at this campus are fully booked for this date.';
+        } else {
+            // Build continuous free blocks instead of listing every start+duration.
+            // A free block is a consecutive run of available start hours.
+            // e.g. if 7,8,9,10 are free but 11 is blocked, then 7:00–11:00 AM is one block.
+            $free_blocks = [];
+            $block_start = null;
+            $block_end   = null;
+
+            foreach ($live_slots_data as $slot) {
+                $sh = (int)substr($slot['start'], 0, 2);
+                // Max end this slot can reach = start + longest valid duration
+                $max_dur = (int)str_replace('h', '', end($slot['durations']));
+                $slot_max_end = $sh + $max_dur;
+
+                if ($block_start === null) {
+                    $block_start = $sh;
+                    $block_end   = $slot_max_end;
+                } elseif ($sh <= $block_end) {
+                    // Extends the current block
+                    $block_end = max($block_end, $slot_max_end);
+                } else {
+                    // Gap — save current block and start a new one
+                    $free_blocks[] = [$block_start, $block_end];
+                    $block_start = $sh;
+                    $block_end   = $slot_max_end;
+                }
+            }
+            if ($block_start !== null) {
+                $free_blocks[] = [$block_start, $block_end];
+            }
+
+            // Format blocks as readable ranges
+            $block_lines = array_map(function($b) {
+                $fmt = function(int $h): string {
+                    $ap = $h < 12 ? 'AM' : 'PM';
+                    $hh = $h % 12 ?: 12;
+                    return "{$hh}:00 {$ap}";
+                };
+                return '- ' . $fmt($b[0]) . ' to ' . $fmt($b[1]);
+            }, $free_blocks);
+
+            $ctx_live_slots = implode("\n", $block_lines);
+        }
+    }
+}
+
 // 2-strike rule: if the faculty has not given useful info in 2 exchanges, propose
 $strike_mode = $slot_attempts >= 2 && !$all_slots_filled;
 if ($strike_mode) {
@@ -998,8 +1160,21 @@ If the faculty types a date beyond {$rule_advance_days} days from today: tell th
 
 **STEP 3 — Time**
 Maximum hours for a single reservation: {$effective_max_hours} hours.
-Chips: [8:00–10:00 AM] [9:00–11:00 AM] [1:00–3:00 PM] [2:00–4:00 PM] [You choose] [Exit reservation]
-"You choose" unlocks the input. If faculty types a custom time range that exceeds {$effective_max_hours} hours, tell them the maximum is {$effective_max_hours} hours and ask again.
+
+FREE TIME WINDOWS for {$slots['campus']} on {$slots['date']}:
+{$ctx_live_slots}
+
+RULES for time chips:
+- If the list says "NO AVAILABLE SLOTS": tell the faculty all rooms are fully booked for that date and ask them to pick a different date. Emit INTENT:slots_exit so the flow resets.
+- If there is exactly 1 free window that spans the whole day (e.g. 7:00 AM to 8:00 PM): show 4–5 representative chips covering morning, midday, and afternoon. Keep it simple.
+  Example chips: [9:00–11:00 AM] [10:00 AM–12:00 PM] [1:00–3:00 PM] [2:00–4:00 PM] [You choose] [Exit reservation]
+- If there are 2–3 distinct free windows (gaps exist due to bookings): show 1–2 chips per window, labelled with the window context.
+  Example: "Morning (free 7:00–10:00 AM): [7:00–9:00 AM] [8:00–10:00 AM]" and "Afternoon (free 1:00–8:00 PM): [1:00–3:00 PM] [2:00–4:00 PM]"
+- Maximum 6 chips total (excluding You choose and Exit reservation). Never dump every permutation.
+- Always add [You choose] and [Exit reservation] at the end.
+- "You choose" unlocks the input locally — zero credits.
+- When the faculty picks a chip like "[9:00–11:00 AM]", extract start=09:00 and end=11:00 and store both.
+- When the faculty types a custom time, validate it falls within one of the FREE TIME WINDOWS above before storing.
 
 **STEP 4 — Purpose**
 Chips: [Class session] [Faculty meeting] [Org activity] [Seminar] [Other — type it] [Exit reservation]
@@ -1034,12 +1209,15 @@ Where {slot_name} is exactly one of: campus, date, time, purpose
 
 ### CONFIRMATION MESSAGE FORMAT (when INTENT:slots_complete)
 "Here's your reservation:
-📍 Room: [best available room from AVAILABLE ROOMS for this campus, date and time]
 📅 Date: [date in readable format]
 🕐 Time: [start] – [end]
 📋 Purpose: [purpose]
+📍 Campus: [campus name]
+I'll find the best available room at the moment you confirm.
 Shall I book it?"
 Then append: INTENT:slots_complete
+
+IMPORTANT: Never name a specific room in the confirmation message. Room selection happens at booking time, not before. Only the date, time, purpose, and campus are confirmed at this step.
 
 ### CANCEL SIGNALS (unchanged — these are for cancelling existing reservations, not exiting slot flow)
 {$rule_cutoff} cutoff rule applies. See FACULTY CONTEXT for reservation IDs.
