@@ -1277,9 +1277,9 @@ $api_messages = array_merge(
 );
 
 $groq_request_body = json_encode([
-    'model'       => 'gpt-4o-mini',
+    'model'       => 'gpt-4o',
     'messages'    => $api_messages,
-    'max_tokens'  => 1000,
+    'max_tokens'  => 800,
     'temperature' => 0.7,
 ]);
 
@@ -1350,21 +1350,6 @@ if ($reply === '') {
 $chip_options  = [];
 $intent_locked = false; // true = lock input, waiting for chip
 
-// Fallback: detect bracket-format chips [Option text] in the reply
-// The AI sometimes uses this format instead of CHIP_OPTIONS_START/END
-function extract_bracket_chips(string $text): array {
-    $chips = [];
-    if (preg_match_all('/\[([^\]]{2,60})\]/', $text, $bm)) {
-        foreach ($bm[1] as $label) {
-            $label = trim($label);
-            // Skip markdown-style links or empty labels
-            if ($label === '' || str_starts_with($label, 'http')) continue;
-            $chips[] = $label;
-        }
-    }
-    return $chips;
-}
-
 // Safety net: if reply was truncated mid-chip-block, strip the partial block
 // and do NOT lock the input — better to unlock than to leave the faculty stuck
 if (str_contains($reply, 'CHIP_OPTIONS_START') && !str_contains($reply, 'CHIP_OPTIONS_END')) {
@@ -1377,19 +1362,6 @@ if (preg_match('/CHIP_OPTIONS_START\s*(.*?)\s*CHIP_OPTIONS_END/s', $reply, $co_m
     $chip_options = array_values($raw_opts);
     $reply = trim(preg_replace('/CHIP_OPTIONS_START.*?CHIP_OPTIONS_END/s', '', $reply));
     $intent_locked = true;
-}
-
-// Fallback chip detection: if no CHIP_OPTIONS block was found but the reply
-// contains bracket-format options [like this], extract them as chips
-if (empty($chip_options) && $intent_slot_question === null) {
-    $bracket_chips = extract_bracket_chips($reply);
-    if (count($bracket_chips) >= 2) {
-        $chip_options = $bracket_chips;
-        // Strip the bracket text from the reply so it doesn't show twice
-        $reply = trim(preg_replace('/\[[^\]]{2,60}\]/', '', $reply));
-        $reply = trim(preg_replace('/\n{3,}/', "\n\n", $reply));
-        $intent_locked = true;
-    }
 }
 
 // INTENT:slot_question:{slot} — AI is asking for a specific slot
