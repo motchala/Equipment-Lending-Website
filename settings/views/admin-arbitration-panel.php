@@ -301,7 +301,7 @@ $arb_date = static function (string $key, string $title, string $sub, string $va
                 $arb_stepper('room_cancel_cutoff_min', 'Cancellation cutoff', 'Faculty can cancel an approved reservation until this long before it starts. 0 allows it until the start.', (int)$arb_live['room_cancel_cutoff_min'], 0, 240, 15, 'min');
                 $arb_toggle('room_same_day_auto', 'Confirm same-day reservations automatically', 'On: a same-day faculty reservation waits ' . $arb_room_buf . ' minutes for an admin, then is confirmed if the room is free. Off: it waits for an admin like a later-date one. Student reservations always wait for an admin.', (bool)$arb_live['room_same_day_auto']);
                 $arb_toggle('room_letter_required', 'Require a request letter for later dates', 'A faculty member\'s own later-date reservation needs a letter. Same-day and student reservations never do.', (bool)$arb_live['room_letter_required']);
-                $arb_select('room_expiry_mode', 'Undecided requests', 'What happens to a waiting later-date reservation that nobody has decided. A same-day request is decided when its ' . $arb_room_buf . ' minutes end, whatever you pick here.', [
+                $arb_select('room_expiry_mode', 'Undecided requests', 'What happens to a waiting later-date reservation that nobody has decided. A same-day request is decided when its ' . $arb_room_buf . ' minutes end, whatever you pick here. Student requests (made with a faculty code) are different: they stay open until the reservation has ended, unless you keep every request waiting.', [
                     'day'   => 'Decline at 12:01 AM on the date',
                     'start' => 'Decline at the start time',
                     'never' => 'Keep waiting for an admin',

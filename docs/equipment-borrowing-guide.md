@@ -46,7 +46,7 @@ This guide explains how borrowing equipment works, in plain words. The numbers b
 4. Choose who will pick it up: **you**, or **a student**. If a student, type the student's name (up to 50 letters).
 5. Submit your request.
 
-If the request is for a later date, you can attach a request letter (JPG, PNG or PDF, up to 5 MB). Some schools make the letter compulsory.
+If the request is for a later date, you can attach a request letter (JPG, PNG, WEBP or PDF, up to 5 MB). Some schools make the letter compulsory.
 
 ### If you are a Student
 

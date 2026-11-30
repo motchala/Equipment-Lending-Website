@@ -623,7 +623,7 @@
                                     <span class="material-symbols-outlined help-item-chevron">expand_more</span>
                                 </summary>
                                 <div class="help-item-a">
-                                    You can have at most <strong>2 active room reservations</strong> at once (pending or approved, and not finished yet, including ones students made with your code). A slot frees up when a reservation ends or is cancelled.<br><br>Cancel from <strong>My Activity</strong>; a reservation cannot be cancelled within 1 hour of its start time. If a slot you want is taken, you can join its waitlist and you will be notified if it becomes free.<br><br>For a reservation on a <strong>later date</strong> you can attach a request letter (JPG, PNG or PDF, up to 5 MB). It is recommended but not required, and a same-day reservation does not need one.
+                                    You can have at most <strong>2 active room reservations</strong> at once (pending or approved, and not finished yet, including ones students made with your code). A slot frees up when a reservation ends or is cancelled.<br><br>Cancel from <strong>My Activity</strong>; a reservation cannot be cancelled within 1 hour of its start time. If a slot you want is taken, you can join its waitlist and you will be notified if it becomes free.<br><br>For a reservation on a <strong>later date</strong> you can attach a request letter (JPG, PNG, WEBP or PDF, up to 5 MB). It is recommended but not required, and a same-day reservation does not need one.
                                 </div>
                             </details>
 

@@ -102,7 +102,7 @@ require_once __DIR__ . '/../../config/db.php';
 $conn = getDB();
 $conn->set_charset('utf8mb4');
 
-// ── Reservation rules from Settings → Arbitration ───────────────────────────
+// ── Reservation rules from Settings → Arbitration ───────────────────────
 require_once __DIR__ . '/../core/room-rules.php';
 RoomRules::load($conn);
 // Room schedule rules (Settings → Arbitration → Room schedule): open days, hours, longest reservation
@@ -111,6 +111,9 @@ foreach ([RoomRules::closedDayError($res_date), RoomRules::hoursError($start_tim
         reserve_respond(422, 'error', $schedule_err);
     }
 }
+
+// No additional cap — max hours is enforced by RoomRules::lengthError() above
+
 $advance_err = RoomRules::advanceError($res_date);
 if ($advance_err !== null) {
     reserve_respond(422, 'error', $advance_err);
