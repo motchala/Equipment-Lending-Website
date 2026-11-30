@@ -9136,6 +9136,18 @@ body:has(#roomDeleteConfirm:not(.hidden)) {
     border-color: #f3c4be;
 }
 
+.inv-pill--damaged {
+    color: #b34700;
+    background: #fff0e6;
+    border-color: #f7c8a0;
+}
+
+.inv-pill--missing {
+    color: #7b1010;
+    background: #fce8e8;
+    border-color: #f0b0b0;
+}
+
 .inv-pill--stock::before {
     content: '';
     width: 6px;

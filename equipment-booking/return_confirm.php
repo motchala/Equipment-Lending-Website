@@ -214,7 +214,7 @@ if ($is_ajax) {
                         </select>
                     </div>
                 </div>
-                <p style="font-size:.8rem;color:#888;margin-bottom:1rem;">"Damaged" or "Missing" is flagged on the faculty's record and will block future borrows.</p>
+                <p style="font-size:.8rem;color:#888;margin-bottom:1rem;">"Damaged" or "Missing" is recorded on this return and the faculty is sent a notice.</p>
                 <button type="submit" style="width:100%;background:#600302;color:#fff;border:none;padding:.85rem;border-radius:10px;font-size:1rem;font-weight:600;cursor:pointer;">
                     Confirm Return
                 </button>

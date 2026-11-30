@@ -96,7 +96,7 @@ try {
     // Do not add stock for a future booking that has never taken stock out.
     // A 'Missing' item never came back, so its stock is not restored (same rule as the QR return).
     $returnQty = ((int)$loan['stock_applied'] === 1) ? max(1, (int)$loan['borrow_qty']) : 0;
-    if ($returnQty > 0 && $condition !== 'Missing') {
+    if ($returnQty > 0 && !in_array($condition, ['Missing', 'Damaged'], true)) {
         $stock = $conn->prepare('UPDATE tbl_inventory SET quantity = quantity + ? WHERE item_name = ?');
         if (!$stock) throw new RuntimeException('Could not restore inventory.');
         $stock->bind_param('is', $returnQty, $loan['equipment_name']);

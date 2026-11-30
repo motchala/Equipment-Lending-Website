@@ -270,8 +270,21 @@ foreach ($sheet_names as $sheet_idx => $sheet_name) {
                 $units_out   = (int)($out_row['units_out'] ?? 0);
                 $safe_qty    = max(0, $qty - $units_out);
 
-                $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, `condition` = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
-                $upd->bind_param('issi', $safe_qty, $condition, $category, $existing['item_id']);
+                // Preserve Damaged/Missing — do not let a sheet sync overwrite a
+                // condition that was written by a return and needs admin attention.
+                $cur_cond_stmt = $conn->prepare("SELECT `condition` FROM tbl_inventory WHERE item_id = ? LIMIT 1");
+                $cur_cond_stmt->bind_param('i', $existing['item_id']);
+                $cur_cond_stmt->execute();
+                $cur_cond_row  = $cur_cond_stmt->get_result()->fetch_assoc();
+                $cur_cond_stmt->close();
+                $existing_cond = $cur_cond_row['condition'] ?? 'Good';
+                if (in_array($existing_cond, ['Damaged', 'Missing'], true)) {
+                    $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
+                    $upd->bind_param('isi', $safe_qty, $category, $existing['item_id']);
+                } else {
+                    $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, `condition` = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
+                    $upd->bind_param('issi', $safe_qty, $condition, $category, $existing['item_id']);
+                }
                 $upd->execute();
                 $upd->close();
                 $summary['updated']++;
@@ -329,8 +342,21 @@ foreach ($sheet_names as $sheet_idx => $sheet_name) {
                 $units_out = (int)($out_row['units_out'] ?? 0);
                 $safe_qty  = max(0, $qty - $units_out);
 
-                $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, `condition` = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
-                $upd->bind_param('issi', $safe_qty, $condition, $category, $existing['item_id']);
+                // Preserve Damaged/Missing — do not let a sheet sync overwrite a
+                // condition that was written by a return and needs admin attention.
+                $cur_cond_stmt2 = $conn->prepare("SELECT `condition` FROM tbl_inventory WHERE item_id = ? LIMIT 1");
+                $cur_cond_stmt2->bind_param('i', $existing['item_id']);
+                $cur_cond_stmt2->execute();
+                $cur_cond_row2  = $cur_cond_stmt2->get_result()->fetch_assoc();
+                $cur_cond_stmt2->close();
+                $existing_cond2 = $cur_cond_row2['condition'] ?? 'Good';
+                if (in_array($existing_cond2, ['Damaged', 'Missing'], true)) {
+                    $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
+                    $upd->bind_param('isi', $safe_qty, $category, $existing['item_id']);
+                } else {
+                    $upd = $conn->prepare("UPDATE tbl_inventory SET quantity = ?, `condition` = ?, category = ?, synced_from_sheet = 1, image_path = COALESCE(NULLIF(image_path, ''), 'uploads/default.png') WHERE item_id = ?");
+                    $upd->bind_param('issi', $safe_qty, $condition, $category, $existing['item_id']);
+                }
                 $upd->execute();
                 $upd->close();
                 $summary['updated']++;
