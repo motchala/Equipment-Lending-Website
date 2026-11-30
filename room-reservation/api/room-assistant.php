@@ -1277,7 +1277,7 @@ $api_messages = array_merge(
 );
 
 $groq_request_body = json_encode([
-    'model'       => 'gpt-4o-mini',
+    'model'       => 'gpt-4o',
     'messages'    => $api_messages,
     'max_tokens'  => 800,
     'temperature' => 0.7,
