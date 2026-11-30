@@ -18,7 +18,7 @@
  *        not count, so a slot is freed by cancelling or simply by waiting for it to end.
  *        Reservations made by students through the faculty member's code count
  *        toward the same faculty account limit.
- *   3. A request letter (JPG, PNG or PDF, max 5 MB) may be attached to a reservation for a
+ *   3. A request letter (JPG, PNG, WEBP or PDF, max 5 MB) may be attached to a reservation for a
  *      LATER DATE. It is optional but recommended, and its path is stored in document_path
  *      for the reviewing admin. Same-day reservations never need one.
  */
