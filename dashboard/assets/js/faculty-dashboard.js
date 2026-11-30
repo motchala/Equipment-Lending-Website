@@ -2368,7 +2368,7 @@
                     const base = window.SERVER_BASE_URL
                         || window.location.href.substring(0, window.location.href.lastIndexOf('/') + 1);
                     const returnUrl = base + 'equipment-booking/return_confirm.php?token=' + token;
-                    _openReturnQrModal(equipment, returnUrl, 'Return QR', 'Show this to the admin when returning the equipment.');
+                    _openReturnQrModal(equipment, returnUrl, 'Return QR', 'Show this to the admin when returning the equipment.', { kind: 'return', token: token });
                     break;
                 }
                 case 'show-claim-qr': {
@@ -2382,7 +2382,8 @@
                         equipment,
                         claimUrl,
                         isBundle ? 'Claim Bundle QR' : 'Claim QR',
-                        isBundle ? 'Show this one QR to the admin to collect all approved bundled items.' : 'Show this to the admin to collect your equipment.'
+                        isBundle ? 'Show this one QR to the admin to collect all approved bundled items.' : 'Show this to the admin to collect your equipment.',
+                        { kind: 'claim', token: token }
                     );
                     break;
                 }
@@ -3349,7 +3350,7 @@
     }
 
     /* ── Return / Claim QR Modal ───────────────────────────────────────── */
-    function _openReturnQrModal(equipment, url, modalTitle, modalDesc) {
+    function _openReturnQrModal(equipment, url, modalTitle, modalDesc, qrWatch) {
         const title = modalTitle || 'Return QR';
         const desc = modalDesc || 'Show this QR code to the admin when returning the equipment.';
         // Reuse or create the modal
@@ -3372,10 +3373,10 @@
                 </div>`;
             document.body.appendChild(modal);
             document.getElementById('returnQrClose').addEventListener('click', () => {
-                modal.style.display = 'none';
+                _hideQrModal();
             });
             modal.addEventListener('click', (e) => {
-                if (e.target === modal) modal.style.display = 'none';
+                if (e.target === modal) _hideQrModal();
             });
         }
         document.getElementById('returnQrModalLabel').textContent = title;
@@ -3384,6 +3385,7 @@
         document.getElementById('returnQrCanvas').setAttribute('title', url);
         document.getElementById('returnQrCanvas').innerHTML = '';
         modal.style.display = 'flex';
+        _qrWatchStart(qrWatch);   // closes this pop-up by itself once the admin has processed the QR
 
         // Load QR library dynamically (only once)
         if (window._qrLoaded) {
@@ -3395,6 +3397,54 @@
             document.head.appendChild(script);
         }
     }
+
+    /* ── Auto-close the Claim / Return QR once the admin has processed it ──────────────────────
+       The live updates (SSE -> live hub) already fire "pupsync:requests-changed" whenever one of this
+       faculty's requests changes (claimed, returned, declined ...). While a QR pop-up is open, each of
+       those events asks equipment-booking/api/qr-status.php how much the QR still covers; when that
+       drops (or reaches 0) the admin has scanned and confirmed it, so the pop-up closes. Nothing runs
+       while no QR is open, and there is no extra timer. */
+    let _qrWatch = null;   // { kind, token, base, busy } while a QR pop-up is open
+
+    function _hideQrModal() {
+        _qrWatch = null;
+        const m = document.getElementById('returnQrModal');
+        if (m) m.style.display = 'none';
+    }
+
+    function _qrAsk(w) {
+        return fetch('equipment-booking/api/qr-status.php?kind=' + encodeURIComponent(w.kind) +
+                     '&token=' + encodeURIComponent(w.token),
+                     { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } })
+            .then(r => r.ok ? r.json() : null)
+            .then(j => (j && j.ok) ? parseInt(j.remaining, 10) : null);
+    }
+
+    function _qrWatchStart(info) {
+        _qrWatch = null;
+        if (!info || !info.token || !info.kind) return;
+        const w = { kind: info.kind, token: info.token, base: null, busy: false };
+        _qrWatch = w;
+        // Baseline: how much this QR covers right now (a bundle QR covers several items)
+        _qrAsk(w).then(n => {
+            if (_qrWatch !== w || n === null) return;
+            w.base = n;
+            // The QR was already used up when it was opened (stale card): leave it alone, never auto-close it
+            if (n === 0) _qrWatch = null;
+        }).catch(() => { });
+    }
+
+    function _qrWatchCheck() {
+        const w = _qrWatch;
+        if (!w || w.base === null || w.busy) return;
+        w.busy = true;
+        _qrAsk(w).then(n => {
+            if (_qrWatch !== w || n === null) return;
+            if (n === 0 || n < w.base) _hideQrModal();   // scanned and confirmed by the admin
+        }).catch(() => { }).then(() => { w.busy = false; });
+    }
+
+    document.addEventListener('pupsync:requests-changed', _qrWatchCheck);
 
     function _renderQr(url) {
         const container = document.getElementById('returnQrCanvas');
