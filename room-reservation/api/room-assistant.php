@@ -72,10 +72,10 @@ if ($session_token === '' || $submitted_token === '' ||
 // ── 8. Load API keys ──────────────────────────────────────────────────────────
 require_once __DIR__ . '/../../config/env.php';
 load_env();
-$groq_key = trim((string)($_ENV['GROQ_API_KEY'] ?? ''));
+$groq_key = trim((string)($_ENV['OPENAI_API_KEY'] ?? ''));
 
 if ($groq_key === '') {
-    error_log('[PUPSync AI] GROQ_API_KEY is not set in .env');
+    error_log('[PUPSync AI] OPENAI_API_KEY is not set in .env');
     chat_respond(503, 'error', 'The AI assistant is temporarily unavailable.');
 }
 
@@ -1260,7 +1260,7 @@ PROMPT;
 $system_prompt .= $intent_gate;
 
 // ── 15. Call Groq ─────────────────────────────────────────────────────────────
-$groq_url = 'https://api.groq.com/openai/v1/chat/completions';
+$groq_url = 'https://api.openai.com/v1/chat/completions';
 
 // Use server-side session history (authoritative) — ignore JS-submitted history.
 // Session history already includes the current user message (added in step 11c).
@@ -1277,7 +1277,7 @@ $api_messages = array_merge(
 );
 
 $groq_request_body = json_encode([
-    'model'       => 'openai/gpt-oss-120b',
+    'model'       => 'gpt-4o-mini',
     'messages'    => $api_messages,
     'max_tokens'  => 800,
     'temperature' => 0.7,
