@@ -29,6 +29,7 @@
                         <option>Damaged — Needs repair</option>
                         <option>Missing — Item not returned</option>
                     </select>
+                    <div style="font-size:12px;color:var(--text-light);margin-top:6px">"Damaged" or "Missing" is flagged on the faculty's record and will block future borrows.</div>
                 </div>
                 <div class="ps-form-group">
                     <label class="ps-form-label">Admin Notes <span style="font-size:11px;color:var(--text-light)">(optional)</span></label>
