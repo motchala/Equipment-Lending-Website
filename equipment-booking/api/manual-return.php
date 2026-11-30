@@ -60,7 +60,7 @@ $adminId = admin_current_id($conn);
 try {
     $conn->begin_transaction();
     $find = $conn->prepare(
-        "SELECT id, faculty_id, faculty_name, equipment_name, status, borrow_qty, stock_applied
+        "SELECT id, faculty_id, faculty_name, equipment_name, status, borrow_qty, stock_applied, batch_id
            FROM tbl_requests WHERE id = ? LIMIT 1 FOR UPDATE"
     );
     if (!$find) throw new RuntimeException('Could not read the loan record.');
@@ -171,6 +171,27 @@ try {
         header('Location: ../../admin-dashboard.php?view=inventory&manual_return=1#tab-inventory', true, 303);
         exit;
     }
+    // Check if this request was part of a bundle and count still-active siblings.
+    $bundleRemaining = 0;
+    $bundleTotal     = 0;
+    $batchId = trim((string)($loan['batch_id'] ?? ''));
+    if ($batchId !== '') {
+        $bsCount = $conn->prepare(
+            "SELECT
+               COUNT(*) AS total,
+               SUM(CASE WHEN status IN ('Approved','On Loan','Overdue') THEN 1 ELSE 0 END) AS remaining
+             FROM tbl_requests WHERE batch_id = ?"
+        );
+        if ($bsCount) {
+            $bsCount->bind_param('s', $batchId);
+            $bsCount->execute();
+            $bsRow = $bsCount->get_result()->fetch_assoc();
+            $bsCount->close();
+            $bundleTotal     = (int)($bsRow['total']     ?? 0);
+            $bundleRemaining = (int)($bsRow['remaining'] ?? 0);
+        }
+    }
+
     while (ob_get_level() > 0) ob_end_clean();
     http_response_code(200);
     $retTs = strtotime($returnedAt) ?: time();
@@ -184,6 +205,8 @@ try {
         'returned_time'     => date('g:i A', $retTs),
         'handled_by'        => $adminName,
         'handled_label'     => date('M j, g:i A', $retTs),
+        'bundle_remaining'  => $bundleRemaining,
+        'bundle_total'      => $bundleTotal,
     ]);
     exit;
 } catch (Throwable $e) {

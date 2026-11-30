@@ -190,22 +190,60 @@ if ($is_ajax) {
             <h2 style="color:#b71c1c;text-align:center;">Error</h2>
             <p style="text-align:center;color:#555;"><?php echo htmlspecialchars($return_error !== '' ? $return_error : 'Invalid or already-used return token.'); ?></p>
             <div style="text-align:center;"><a href="../admin-dashboard.php">Back to Dashboard</a></div>
-        <?php else: ?>
+        <?php else:
+            // Non-AJAX path: build $items_list the same way the AJAX branch does.
+            $noajax_batch_id = trim((string)($ret_row['batch_id'] ?? ''));
+            $items_list_html = [];
+            if ($noajax_batch_id !== '') {
+                $bs2 = $conn->prepare(
+                    "SELECT id, equipment_name, borrow_qty, status, return_token
+                       FROM tbl_requests
+                      WHERE batch_id = ? AND status IN ('On Loan','Overdue')
+                      ORDER BY id"
+                );
+                if ($bs2) {
+                    $bs2->bind_param('s', $noajax_batch_id);
+                    $bs2->execute();
+                    $res2 = $bs2->get_result();
+                    while ($r2 = $res2->fetch_assoc()) {
+                        $items_list_html[] = [
+                            'id'             => (int)$r2['id'],
+                            'equipment_name' => (string)$r2['equipment_name'],
+                            'borrow_qty'     => (int)($r2['borrow_qty'] ?? 1),
+                            'status'         => (string)$r2['status'],
+                            'return_token'   => (string)$r2['return_token'],
+                        ];
+                    }
+                    $bs2->close();
+                }
+            }
+            if (empty($items_list_html)) {
+                $items_list_html[] = [
+                    'id'             => (int)$ret_row['id'],
+                    'equipment_name' => (string)$ret_row['equipment_name'],
+                    'borrow_qty'     => (int)($ret_row['borrow_qty'] ?? 1),
+                    'status'         => (string)$ret_row['status'],
+                    'return_token'   => (string)$ret_row['return_token'],
+                ];
+            }
+        ?>
             <div style="margin-bottom:1.25rem;">
                 <span style="background:#e3f2fd;color:#1565c0;padding:4px 12px;border-radius:20px;font-size:.78rem;font-weight:600;">Return Checklist</span>
                 <h2 style="color:#1a1a1a;margin:.5rem 0 .25rem;font-size:1.2rem;">Return from <?php echo htmlspecialchars($ret_row['faculty_name']); ?></h2>
-                <p style="margin:0;font-size:.85rem;color:#666;">Inspect the item and record its condition.</p>
+                <p style="margin:0;font-size:.85rem;color:#666;">Inspect each item and record its condition.</p>
             </div>
             <form method="POST" action="../equipment-booking/api/partial-return.php">
                 <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($_SESSION['csrf_token'] ?? csrf_token()); ?>">
                 <input type="hidden" name="token" value="<?php echo htmlspecialchars($token); ?>">
                 <div style="border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;margin-bottom:1rem;">
-                    <div style="display:flex;align-items:center;gap:.75rem;padding:.85rem 1rem;background:#fff;">
+                    <?php foreach ($items_list_html as $item): ?>
+                    <div style="display:flex;align-items:center;gap:.75rem;padding:.85rem 1rem;background:#fff;border-bottom:1px solid #f0f0f0;">
                         <div style="flex:1;">
-                            <strong style="display:block;font-size:.95rem;color:#1a1a1a;"><?php echo htmlspecialchars($ret_row['equipment_name']); ?></strong>
-                            <span style="font-size:.8rem;color:#888;">Qty: <?php echo (int)($ret_row['borrow_qty'] ?? 1); ?> · Status: <?php echo htmlspecialchars($ret_row['status']); ?></span>
+                            <strong style="display:block;font-size:.95rem;color:#1a1a1a;"><?php echo htmlspecialchars($item['equipment_name']); ?></strong>
+                            <span style="font-size:.8rem;color:#888;">Qty: <?php echo (int)$item['borrow_qty']; ?> · Status: <?php echo htmlspecialchars($item['status']); ?></span>
                         </div>
-                        <select name="condition[<?php echo (int)$ret_row['id']; ?>]"
+                        <input type="hidden" name="item_token[<?php echo (int)$item['id']; ?>]" value="<?php echo htmlspecialchars($item['return_token'] !== '' ? $item['return_token'] : $token); ?>">
+                        <select name="condition[<?php echo (int)$item['id']; ?>]"
                                 style="padding:.45rem .75rem;border:1px solid #d1d5db;border-radius:8px;font-size:.9rem;background:#fff;cursor:pointer;">
                             <option value="Good">Good</option>
                             <option value="Fair">Fair</option>
@@ -213,6 +251,7 @@ if ($is_ajax) {
                             <option value="Missing">Missing</option>
                         </select>
                     </div>
+                    <?php endforeach; ?>
                 </div>
                 <p style="font-size:.8rem;color:#888;margin-bottom:1rem;">"Damaged" or "Missing" is recorded on this return and the faculty is sent a notice.</p>
                 <button type="submit" style="width:100%;background:#600302;color:#fff;border:none;padding:.85rem;border-radius:10px;font-size:1rem;font-weight:600;cursor:pointer;">
