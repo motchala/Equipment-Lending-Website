@@ -37,7 +37,7 @@ Having equipment out or overdue **never** stops you from reserving a room.
 
 1. Open **Facilities** and choose a room.
 2. Choose the date, the start time and the end time.
-3. Add your purpose. For a later date you can attach a request letter (JPG, PNG or PDF, up to 5 MB). Some schools make the letter compulsory.
+3. Add your purpose. For a later date you can attach a request letter (JPG, PNG, WEBP or PDF, up to 5 MB). Some schools make the letter compulsory.
 4. Submit.
 
 **Your request is turned down right away if:**
