@@ -94,7 +94,7 @@ foreach ($conditions as $req_id_raw => $condition_raw) {
         // Restore inventory (only if stock left the shelf)
         $ret_qty = ((int)($row['stock_applied'] ?? 1) === 1)
             ? max(1, (int)($row['borrow_qty'] ?? 1)) : 0;
-        if ($ret_qty > 0 && $condition !== 'Missing') {
+        if ($ret_qty > 0 && !in_array($condition, ['Missing', 'Damaged'], true)) {
             // Missing items never come back — don't restore stock
             $inc = $conn->prepare(
                 "UPDATE tbl_inventory SET quantity = quantity + ? WHERE item_name = ?"
@@ -162,6 +162,20 @@ foreach ($conditions as $req_id_raw => $condition_raw) {
                 );
                 $notice_stmt->execute();
                 $notice_stmt->close();
+            }
+        }
+
+        // Write the return condition back to the catalog so the item's current
+        // condition reflects the last known state. Only downgrade (Damaged/Missing/Fair)
+        // — Good must not overwrite the catalog condition.
+        if (in_array($condition, ['Damaged', 'Missing', 'Fair'], true)) {
+            $condUpd = $conn->prepare(
+                "UPDATE tbl_inventory SET `condition` = ? WHERE item_name = ? LIMIT 1"
+            );
+            if ($condUpd) {
+                $condUpd->bind_param('ss', $condition, $eq_name);
+                $condUpd->execute();
+                $condUpd->close();
             }
         }
 
