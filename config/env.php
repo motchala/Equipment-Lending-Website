@@ -6,8 +6,12 @@
  */
 function load_env(): void
 {
-    // Walk up from /includes/ to the project root
-    $env_path = dirname(__DIR__) . '/.env';
+    // Look for .env in the project root (htdocs/ on InfinityFree, or the folder containing config/)
+    $env_path = __DIR__ . '/.env';
+    // Fallback: one level up (local XAMPP layout)
+    if (!file_exists($env_path)) {
+        $env_path = dirname(__DIR__) . '/.env';
+    }
 
     if (!file_exists($env_path)) {
         error_log('[PUPSync] .env file not found at: ' . $env_path);
