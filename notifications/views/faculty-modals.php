@@ -29,19 +29,19 @@
 
             <!-- Filter pills (counts are filled in live by faculty-dashboard.js) -->
             <div class="fnotif-tabs">
-                <button class="notif-tab active" data-notif-filter="all">
+                <button type="button" class="notif-tab active" data-notif-filter="all">
                     All <span class="fnotif-pill-count" data-pill="all" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="unread">
+                <button type="button" class="notif-tab" data-notif-filter="unread">
                     Unread <span class="fnotif-pill-count" data-pill="unread" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="overdue">
+                <button type="button" class="notif-tab" data-notif-filter="overdue">
                     Overdue <span class="fnotif-pill-count" data-pill="overdue" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="borrow">
+                <button type="button" class="notif-tab" data-notif-filter="borrow">
                     Borrow <span class="fnotif-pill-count" data-pill="borrow" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="room">
+                <button type="button" class="notif-tab" data-notif-filter="room">
                     Rooms <span class="fnotif-pill-count" data-pill="room" hidden>0</span>
                 </button>
             </div>

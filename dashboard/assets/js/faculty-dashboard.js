@@ -179,7 +179,7 @@
     /* ── Toast ─────────────────────────────────────────────────────────── */
     let toastTimer;
 
-    function showToast(msg, type) {
+    function showToast(msg, type, duration) {
         const t = document.getElementById('app-toast');
         if (!t) return;
         // Colours come from the theme (see "Toast / snackbar" in faculty-dashboard.css),
@@ -190,9 +190,62 @@
         t.innerHTML = '<span class="material-symbols-outlined" aria-hidden="true">' + icon + '</span><span>' + msg + '</span>';
         t.classList.add('show');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => t.classList.remove('show'), 2800);
+        toastTimer = setTimeout(() => t.classList.remove('show'), duration || 2800);
     }
     window.showToast = window.showToast || showToast;   // also used by the My Activity block
+
+    let notifToastQueue = [];
+    let notifToastActive = false;
+    let notifConnectionIssue = '';
+    let notifRefreshPromise = null;
+
+    function escapeNotifToastText(value) {
+        const el = document.createElement('span');
+        el.textContent = String(value == null ? '' : value);
+        return el.innerHTML;
+    }
+
+    function queueLiveNotifToasts(items) {
+        items.forEach(n => {
+            if (n && n.title) notifToastQueue.push(String(n.title));
+        });
+        showNextLiveNotifToast();
+    }
+
+    function showNextLiveNotifToast() {
+        if (notifToastActive || !notifToastQueue.length) return;
+        notifToastActive = true;
+        showToast('New notification: ' + escapeNotifToastText(notifToastQueue.shift()), 'info');
+        setTimeout(() => {
+            notifToastActive = false;
+            showNextLiveNotifToast();
+        }, 3100);
+    }
+
+    function reportNotifConnectionIssue(error, forcedOffline, fallback) {
+        const status = error && error.status;
+        const issue = forcedOffline || !navigator.onLine
+            ? 'offline'
+            : error && error.name === 'AbortError' ? 'timeout'
+                : status ? 'http-' + status : 'network';
+        if (notifConnectionIssue === issue) return;
+        notifConnectionIssue = issue;
+        const message = issue === 'offline'
+            ? 'You are offline. Notifications cannot be refreshed until your connection returns.'
+            : issue === 'timeout'
+                ? 'The notification request timed out. Check your connection and try again.'
+                : status
+                    ? 'Could not load notifications (HTTP ' + status + '). Please try again.'
+                    : fallback || 'Could not connect to notifications. Check your connection and try again.';
+        showToast(message, 'error', 6000);
+    }
+
+    function fetchNotifWithTimeout(url, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        return fetch(url, Object.assign({}, options, { signal: controller.signal }))
+            .finally(() => clearTimeout(timer));
+    }
 
     /* ── Browser Back/Forward Navigation ───────────────────────────────── */
     // We use a lightweight pushState approach: each tab switch or overlay open
@@ -743,9 +796,15 @@
         fd.append('action', action);
         (keys || []).forEach(k => fd.append('keys[]', k));
         notifBusy++;
-        return fetch(NOTIF_API, { method: 'POST', body: fd, credentials: 'same-origin' })
+        return fetchNotifWithTimeout(NOTIF_API, { method: 'POST', body: fd, credentials: 'same-origin' })
             .then(r => r.json().catch(() => ({})).then(j => {
-                if (!r.ok || j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                if (!r.ok) {
+                    const error = new Error(j.message || j.error || 'Request failed');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                notifConnectionIssue = '';
                 return j;
             }))
             .finally(() => { notifBusy--; });
@@ -753,30 +812,53 @@
 
     function refreshNotifs() {
         if (notifBusy > 0) return Promise.resolve();
-        return fetch(NOTIF_API + '?action=list', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
-            .then(r => r.ok ? r.json() : Promise.reject(new Error('list failed')))
+        if (notifRefreshPromise) return notifRefreshPromise;
+        notifRefreshPromise = fetchNotifWithTimeout(NOTIF_API + '?action=list', {
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json().catch(() => null).then(j => {
+                if (!r.ok) {
+                    const error = new Error('Notification request failed.');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (!j || j.status !== 'success' || !Array.isArray(j.notifications)) {
+                    throw new Error('Notification response was invalid.');
+                }
+                return j;
+            }))
             .then(j => {
-                if (!j || j.status !== 'success' || !Array.isArray(j.notifications)) return;
                 if (notifBusy > 0) return;   // an action started while this was in flight — its result is newer
+                notifConnectionIssue = '';
+                const oldKeys = new Set(notifItems.map(n => n.key));
+                const newNotifications = j.notifications.filter(n => !oldKeys.has(n.key));
                 notifItems = j.notifications;
                 const live = new Set(notifItems.map(n => n.key));
                 Array.from(notifExpanded).forEach(k => { if (!live.has(k)) notifExpanded.delete(k); });
                 Array.from(notifSelected).forEach(k => { if (!live.has(k)) notifSelected.delete(k); });
                 renderNotifPage();
+                queueLiveNotifToasts(newNotifications);
             })
-            .catch(() => { /* offline / session expired — keep what we have */ });
+            .catch(error => reportNotifConnectionIssue(error))
+            .finally(() => { notifRefreshPromise = null; });
+        return notifRefreshPromise;
     }
 
     /* ── Mutations (optimistic) ───────────────────────────────────── */
     function setNotifsRead(keys, read) {
         const changed = keys.filter(k => { const n = nFind(k); return n && n.is_read !== read; });
         if (!changed.length) return Promise.resolve(true);
+        const previousReadState = new Map(changed.map(k => [k, nFind(k).is_read]));
         changed.forEach(k => { nFind(k).is_read = read; });
         renderNotifPage();
         return notifRequest(read ? 'mark_read' : 'mark_unread', changed)
             .then(() => true)
-            .catch(() => {
-                showToast('Could not update notifications. Please try again.');
+            .catch(error => {
+                changed.forEach(k => { if (nFind(k)) nFind(k).is_read = previousReadState.get(k); });
+                renderNotifPage();
+                reportNotifConnectionIssue(error, false, 'Could not update notifications. Please try again.');
                 refreshNotifs();
                 return false;
             });
@@ -785,6 +867,7 @@
     function deleteNotifs(keys) {
         const gone = new Set(keys.filter(k => nFind(k)));
         if (!gone.size) return Promise.resolve(true);
+        const previousItems = notifItems;
         notifItems = notifItems.filter(n => !gone.has(n.key));
         gone.forEach(k => { notifExpanded.delete(k); notifSelected.delete(k); });
         renderNotifPage();
@@ -793,8 +876,10 @@
                 showToast(gone.size === 1 ? 'Notification deleted.' : nPlural(gone.size, 'notification') + ' deleted.');
                 return true;
             })
-            .catch(() => {
-                showToast('Could not delete. Please try again.');
+            .catch(error => {
+                notifItems = previousItems;
+                renderNotifPage();
+                reportNotifConnectionIssue(error, false, 'Could not delete notifications. Please try again.');
                 refreshNotifs();
                 return false;
             });
@@ -1311,7 +1396,14 @@
     // Keep the bell/badge honest while the page stays open
     setInterval(function () {
         if (document.visibilityState === 'visible' && !notifPendingConfirm) refreshNotifs();
-    }, 60000);
+    }, 25000);
+    window.addEventListener('offline', () => reportNotifConnectionIssue(null, true));
+    window.addEventListener('online', () => {
+        notifConnectionIssue = '';
+        showToast('Connection restored. Notifications are syncing.', 'success');
+        refreshNotifs();
+    });
+    if (!navigator.onLine) reportNotifConnectionIssue(null, true);
 
     // First paint from the server-embedded feed (badge, pills, counts)
     renderNotifPage();
@@ -2596,6 +2688,7 @@
     document.querySelectorAll('.notif-tab').forEach(btn => {
         btn.addEventListener('click', function () {
             filterNotifs(this.dataset.notifFilter);
+            if (this.dataset.notifFilter === 'unread') refreshNotifs();
         });
     });
 
