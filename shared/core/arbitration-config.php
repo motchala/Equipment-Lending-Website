@@ -27,7 +27,7 @@ final class ArbitrationConfig
     /** @var array<string, array<string, mixed>> */
     public const SCHEMA = [
         // ── Equipment: borrowing rules ──────────────────────────────────────
-        'rule_overdue_block_enabled'     => ['type' => 'bool', 'default' => false],
+        'rule_overdue_block_enabled'     => ['type' => 'bool', 'default' => true],
         'rule_missing_doc_block_enabled' => ['type' => 'bool', 'default' => false],
         // Shared borrowing points: a faculty member and the students they authorize share ONE allowance.
         // Every different item the faculty borrows costs 1 point (any quantity), every student they authorize

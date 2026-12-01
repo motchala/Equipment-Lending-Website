@@ -11,7 +11,6 @@
                 <span class="bm-tile" aria-hidden="true"><span class="material-symbols-outlined">inventory_2</span></span>
                 <div class="bm-heading">
                     <h3 id="bfTitle">Borrow equipment</h3>
-                    <p class="bm-sub">Tell us where and when you need it.</p>
                 </div>
                 <button type="button" class="modal-close-btn" data-bf="close" aria-label="Close">
                     <span class="material-symbols-outlined">close</span>
@@ -56,7 +55,6 @@
                     </div>
                     <div class="bm-summary" id="bfSummary" aria-live="polite"></div>
                     <p class="bm-avail" id="bfAvail" aria-live="polite"></p>
-                    <div class="bm-points" id="bfPoints" aria-live="polite" hidden></div>
 
                     <!-- Request letter: only for a later date, recommended, never required -->
                     <div class="form-group bm-letter" id="bfLetter" hidden>
@@ -76,7 +74,7 @@
                                 <span class="pslc-trigger-text"><strong>Take a photo</strong><small>Use your camera</small></span>
                             </button>
                         </div>
-                        <p class="bm-hint">Recommended for bookings on a later date. You can still submit without one.</p>
+                        <p class="bm-hint">You can submit without a letter.</p>
                     </div>
 
                     <!-- Who will collect -->
@@ -85,17 +83,16 @@
                             <span class="bm-collector-icon material-symbols-outlined" aria-hidden="true">person_pin_circle</span>
                             <div>
                                 <span class="form-label" id="bfCollectorTitle">Who will collect the equipment?</span>
-                                <p class="bm-collector-caption">Choose who will pick up this request.</p>
                             </div>
                         </div>
                         <div class="bm-collector-toggle" role="radiogroup" aria-labelledby="bfCollectorTitle">
                             <label class="bm-collector-opt">
                                 <input type="radio" name="bf_collector_type" value="faculty" checked>
-                                <span><strong>Faculty (me)</strong><small>I'll collect the equipment</small></span>
+                                <span><strong>Faculty (me)</strong></span>
                             </label>
                             <label class="bm-collector-opt">
                                 <input type="radio" name="bf_collector_type" value="student">
-                                <span><strong>Student</strong><small>A student will collect it</small></span>
+                                <span><strong>Student</strong></span>
                             </label>
                         </div>
                         <div class="bm-collector-student" id="bfStudentFields" hidden>
