@@ -17,7 +17,7 @@
        DEFAULTS is every setting at its standard value; each preset
        only overrides what it changes. */
     var DEFAULTS = {
-        rule_overdue_block_enabled: false, rule_missing_doc_block_enabled: false,
+        rule_overdue_block_enabled: true, rule_missing_doc_block_enabled: false,
         max_items_per_borrower: 5, max_student_slots: 3, max_shared_points: 7, max_items_per_student: 2,
         max_borrow_days: 3, max_extensions: 1,
         low_stock_threshold: 2,

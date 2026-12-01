@@ -17,6 +17,13 @@ require_once __DIR__ . '/shared/core/semester-label.php';   // current semester 
 $st_semester = ps_semester_label();
 require_once __DIR__ . '/shared/core/operating-hours.php';   // equipment + room open days/hours exactly as set in Settings → Arbitration
 $st_hours = ps_operating_hours();
+$st_arbitration_refresh_token = '';
+try {
+    require_once __DIR__ . '/config/db.php';
+    $st_arbitration_refresh_token = ArbitrationConfig::refreshToken(getDB());
+} catch (Throwable $e) {
+    error_log('[student-dashboard] system refresh token: ' . $e->getMessage());
+}
 ?>
 <!DOCTYPE html>
 <html lang="en" data-theme="light">
@@ -25,6 +32,7 @@ $st_hours = ps_operating_hours();
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PUPSync | Student Portal</title>
+    <meta name="ps-system-refresh-token" content="<?php echo htmlspecialchars($st_arbitration_refresh_token, ENT_QUOTES, 'UTF-8'); ?>">
     <!-- Favicon: the PUPSync logo mark (maroon square + layers) -->
     <link rel="icon" href="shared/assets/images/favicon.ico" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="shared/assets/images/favicon.svg">
@@ -193,6 +201,7 @@ $st_hours = ps_operating_hours();
     <script src="shared/assets/js/letter-camera.js"></script>
     <script src="equipment-booking/assets/js/equipment-buffer-countdown.js?v=<?php echo @filemtime(__DIR__ . '/equipment-booking/assets/js/equipment-buffer-countdown.js'); ?>"></script>
     <script src="dashboard/assets/js/student-dashboard.js?v=<?php echo @filemtime(__DIR__ . '/dashboard/assets/js/student-dashboard.js'); ?>"></script>
+    <script src="shared/assets/js/system-refresh.js?v=<?php echo @filemtime(__DIR__ . '/shared/assets/js/system-refresh.js'); ?>"></script>
 
 </body>
 

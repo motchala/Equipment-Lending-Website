@@ -6,6 +6,13 @@
    so the Dashboard is never painted, not even for one frame. It is only a guess: the head script below checks it
    and, if it disagrees, hides the page and switches screens before anything shows. */
 $fac_boot_tab = 'home';
+$ps_system_refresh_token = '';
+require_once PS_ROOT . '/shared/core/arbitration-config.php';
+try {
+    $ps_system_refresh_token = ArbitrationConfig::refreshToken($conn);
+} catch (Throwable $e) {
+    error_log('[faculty-shell] system refresh token: ' . $e->getMessage());
+}
 $fac_cache_ctl = strtolower((string)($_SERVER['HTTP_CACHE_CONTROL'] ?? ''));
 if (strpos($fac_cache_ctl, 'max-age=0') !== false && strpos($fac_cache_ctl, 'no-cache') === false) {
     $fac_cookie_tab = (string)($_COOKIE['ps_fac_tab'] ?? '');
@@ -23,6 +30,7 @@ if (strpos($fac_cache_ctl, 'max-age=0') !== false && strpos($fac_cache_ctl, 'no-
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0">
     <meta name="theme-color" content="#800000">
+    <meta name="ps-system-refresh-token" content="<?php echo htmlspecialchars($ps_system_refresh_token, ENT_QUOTES, 'UTF-8'); ?>">
     <!-- Phone detection. Runs BEFORE first paint so a phone never flashes the responsive layout.
          Sets class "rx-mobile" on <html> when the device is a phone (phone-sized touch screen) or the window
          is <= 600px wide. Tablets/desktops do not get it and keep the responsive layout.
