@@ -71,7 +71,7 @@
                 <div class="ps-req-sum-row"><span class="ps-rsl">Borrower</span><span class="ps-rsv" style="font-weight:600">—</span></div>
                 <div class="ps-req-sum-row"><span class="ps-rsl">Student ID</span><span class="ps-rsv">—</span></div>
                 <div class="ps-req-sum-row"><span class="ps-rsl">Equipment</span><span class="ps-rsv">—</span></div>
-                <div class="ps-req-sum-row"><span class="ps-rsl">Days Overdue</span><span class="ps-rsv" style="color:var(--danger);font-weight:600">—</span></div>
+                <div class="ps-req-sum-row"><span class="ps-rsl">Late By</span><span class="ps-rsv" style="color:var(--danger);font-weight:600">—</span></div>
             </div>
             <div id="overdue-notice-history-alert" style="display:none;padding:8px 12px;border-radius:6px;margin-bottom:1rem;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;font-size:12px;">
                 <span class="material-symbols-outlined" style="font-size:15px;vertical-align:middle;margin-right:4px;">info</span>
@@ -85,7 +85,7 @@
 
                     • Item: [Equipment Name]
                     • Due Date: [Due Date]
-                    • Days Overdue: [N] days
+                    • Late By: [Duration]
 
                     Please return the item as soon as possible to avoid further penalties.
 
@@ -134,6 +134,10 @@
                 <div class="ps-detail-item">
                     <div class="ps-detail-label">Requester Type</div>
                     <div class="ps-detail-value" id="detail-req-type">Faculty</div>
+                </div>
+                <div class="ps-detail-item" id="detail-student-course-item" hidden>
+                    <div class="ps-detail-label">Student Course</div>
+                    <div class="ps-detail-value" id="detail-student-course">—</div>
                 </div>
                 <div class="ps-detail-item" id="detail-authorizer-item" hidden>
                     <div class="ps-detail-label">Authorized by faculty</div>
@@ -261,6 +265,7 @@
                 <h4>Borrower</h4>
                 <div class="ps-ld-list">
                     <div class="ps-ld-row"><span>Name</span><strong id="ps-ld-who">—</strong></div>
+                    <div class="ps-ld-row" id="ps-ld-course-row" hidden><span>Course</span><strong id="ps-ld-course">—</strong></div>
                     <div class="ps-ld-row" id="ps-ld-auth-row" hidden><span>Authorized by</span><strong id="ps-ld-auth">—</strong></div>
                     <div class="ps-ld-row" id="ps-ld-pickup-row" hidden><span>Collected by</span><strong id="ps-ld-pickup">—</strong></div>
                 </div>

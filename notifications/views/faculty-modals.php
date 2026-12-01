@@ -29,23 +29,20 @@
 
             <!-- Filter pills (counts are filled in live by faculty-dashboard.js) -->
             <div class="fnotif-tabs">
-                <button class="notif-tab active" data-notif-filter="all">
+                <button type="button" class="notif-tab active" data-notif-filter="all">
                     All <span class="fnotif-pill-count" data-pill="all" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="unread">
+                <button type="button" class="notif-tab" data-notif-filter="unread">
                     Unread <span class="fnotif-pill-count" data-pill="unread" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="overdue">
+                <button type="button" class="notif-tab" data-notif-filter="overdue">
                     Overdue <span class="fnotif-pill-count" data-pill="overdue" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="borrow">
+                <button type="button" class="notif-tab" data-notif-filter="borrow">
                     Borrow <span class="fnotif-pill-count" data-pill="borrow" hidden>0</span>
                 </button>
-                <button class="notif-tab" data-notif-filter="room">
+                <button type="button" class="notif-tab" data-notif-filter="room">
                     Rooms <span class="fnotif-pill-count" data-pill="room" hidden>0</span>
-                </button>
-                <button class="notif-tab" data-notif-filter="system">
-                    System <span class="fnotif-pill-count" data-pill="system" hidden>0</span>
                 </button>
             </div>
 
@@ -107,15 +104,15 @@
                 </div>
 
                 <div class="fnotif-footer-main">
-                    <button type="button" class="btn-cancel-acc fnotif-foot-btn" data-action="mark-all-read">
-                        <span class="material-symbols-outlined">done_all</span> Mark all as read
+                    <button type="button" class="btn-cancel-acc fnotif-foot-btn notif-footer-mark-all" data-action="mark-all-read">
+                        <span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span> Mark all as read
                     </button>
                     <div class="fnotif-footer-right">
                         <button type="button" class="btn-cancel-acc fnotif-foot-btn fnotif-foot-danger" id="notifDeleteAllBtn" data-nbar="delete-all" hidden>
                             <span class="material-symbols-outlined">delete_sweep</span> Delete all
                         </button>
-                        <button type="button" class="btn-save-acc fnotif-foot-btn" id="notifSelectBtn" data-nbar="select" aria-pressed="false">
-                            <span class="material-symbols-outlined">checklist</span> <span id="notifSelectLbl">Select</span>
+                        <button type="button" class="btn-save-acc fnotif-foot-btn notif-footer-select" id="notifSelectBtn" data-nbar="select" aria-pressed="false">
+                            <span class="material-symbols-outlined" aria-hidden="true">select_all</span> <span id="notifSelectLbl">Select</span>
                         </button>
                     </div>
                 </div>

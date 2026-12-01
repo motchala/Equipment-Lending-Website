@@ -101,8 +101,8 @@ Arbitration is the set of automatic rules that decide every equipment request an
 
 1. **Submit.** A faculty member, or a student with a faculty code, sends the request.
 2. **Checks.** The system checks the points and archived items, and also overdue items and the request letter if those switches are on. If a check fails, the request is refused right away and is not saved. (A request declined later, by an admin or by the deadline, stays in the faculty's history.)
-3. **Same-day request.** It waits 10 minutes. An admin can decide at any time. If nobody does, the system approves it when stock is free and nobody else has the item booked, and declines it otherwise.
-4. **Later-date request.** It waits for an admin. If nobody decides, it is declined at 12:01 AM on the borrow date. It is never approved automatically.
+3. **Same-day faculty request.** It waits 10 minutes. An admin can decide at any time. If nobody does, the system approves it when stock is free and nobody else has the item booked, and declines it otherwise. **Student requests always wait for an admin and are never auto-approved**, even for same-day borrowing.
+4. **Later-date faculty request.** It waits for an admin. If nobody decides, it is declined at 12:01 AM on the borrow date. **Student requests on any date wait for an admin and are declined only after the requested borrowing period ends if still undecided.** Student requests are never auto-approved.
 5. **After approval.** The faculty gets QR codes. Picking up makes it On Loan, and returning it makes it Returned. Not collected: Cancelled. Not returned on time: Overdue.
 
 ## If two requests want the same item

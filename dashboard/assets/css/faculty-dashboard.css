@@ -7264,6 +7264,48 @@ body {
     font-size: 18px;
 }
 
+.fnotif-footer-main .notif-footer-mark-all {
+    min-height: 40px;
+    padding: 8px 15px;
+    border: 1px solid var(--color-outline-variant);
+    border-radius: var(--radius-full);
+    background: var(--color-surface-low);
+    color: var(--color-primary);
+    font-weight: 700;
+    transition: background var(--transition), border-color var(--transition), transform var(--transition);
+}
+
+.fnotif-footer-main .notif-footer-mark-all:hover:not(:disabled) {
+    background: var(--color-surface-high);
+    border-color: var(--color-primary);
+    transform: translateY(-1px);
+}
+
+.fnotif-footer-main .notif-footer-select {
+    min-height: 40px;
+    padding: 8px 16px;
+    border: 1px solid var(--color-primary-container);
+    border-radius: var(--radius-full);
+    background: var(--color-primary-container);
+    color: var(--color-on-primary);
+    font-weight: 700;
+    box-shadow: var(--shadow-sm);
+    transition: filter var(--transition), box-shadow var(--transition), transform var(--transition);
+}
+
+.fnotif-footer-main .notif-footer-select:hover:not(:disabled) {
+    opacity: 1;
+    filter: brightness(0.94);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+}
+
+.fnotif-footer-main .notif-footer-mark-all:focus-visible,
+.fnotif-footer-main .notif-footer-select:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
 .fnotif-foot-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
@@ -7460,12 +7502,16 @@ body {
     }
 }
 
-/* Small phones (<=400px): drop the glyphs on the two long footer labels so the row fits */
+/* Small phones (<=400px): retain the action icons but keep the delete action compact. */
 @media (max-width: 400px) {
 
-    .fnotif-footer-main [data-action="mark-all-read"] .material-symbols-outlined,
     #notifDeleteAllBtn .material-symbols-outlined {
         display: none;
+    }
+
+    .fnotif-footer-main .fnotif-foot-btn {
+        padding: 7px 9px;
+        font-size: 0.74rem;
     }
 }
 

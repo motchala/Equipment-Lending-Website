@@ -17,7 +17,7 @@ error_reporting(E_ALL);
  *   - Persist collected slots in $_SESSION['ai_slots'] across messages
  *   - After 2 unproductive exchanges, propose a complete booking
  *   - When all slots are filled, emit INTENT:slots_complete so JS shows confirm chips
- *   - Confirm chip calls chat-reserve.php directly — no mini-form, no page switch
+ *   - Confirm chip calls reserve-confirm.php directly — no mini-form, no page switch
  *
  * Depth: 2  →  config prefix: __DIR__ . '/../../config/…'
  */
@@ -427,7 +427,7 @@ $my_rooms_stmt->execute();
 $my_timetable_rooms = $my_rooms_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $my_rooms_stmt->close();
 
-// IDs of this faculty's timetable rooms — used by chat-reserve.php check and AI rules
+// IDs of this faculty's timetable rooms — used by reserve-confirm.php check and AI rules
 $my_timetable_room_ids = array_column($my_timetable_rooms, 'room_id');
 
 // Filter timetable rooms to the campus the faculty selected (if campus slot is set)
@@ -744,9 +744,9 @@ function ai_extract_date(string $msg): string
     foreach ($months as $mname => $mnum) {
         if (!str_contains($lower, $mname)) continue;
         $day = 0;
-        if (preg_match('/\b' . preg_quote($mname, '/') . '\s+(\d{1,2})\b/', $lower, $m)) {
+        if (preg_match('/\b' . preg_quote($mname, '/') . '\.?\s+(\d{1,2})\b/', $lower, $m)) {
             $day = (int)$m[1];
-        } elseif (preg_match('/\b(\d{1,2})\s+' . preg_quote($mname, '/') . '\b/', $lower, $m)) {
+        } elseif (preg_match('/\b(\d{1,2})\s+' . preg_quote($mname, '/') . '\.?\b/', $lower, $m)) {
             $day = (int)$m[1];
         }
         if ($day < 1 || $day > 31) continue;
@@ -850,7 +850,15 @@ if (ai_is_availability_query($raw_message)) {
     if ($campus === null) {
         $ask_campus = true;
     } else {
-        $ctx_availability = ai_availability_summary($conn, $campus, ai_extract_date($raw_message));
+        $has_avail_date_signal = (bool)preg_match(
+            '/\b(today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|'
+            . 'next\s+\w+|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\s+\w+|\d{4}-\d{2}-\d{2})\b/i',
+            $raw_message
+        );
+        $avail_date = $has_avail_date_signal
+            ? ai_extract_date($raw_message)
+            : (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))->format('Y-m-d');
+        $ctx_availability = ai_availability_summary($conn, $campus, $avail_date);
     }
 }
 
@@ -882,14 +890,116 @@ if (empty($slots['date']))    $missing_slots[] = 'date';
 if (empty($slots['start']))   $missing_slots[] = 'start time';
 if (empty($slots['end']))     $missing_slots[] = 'end time';
 if (empty($slots['purpose'])) $missing_slots[] = 'purpose';
-// room_id is collected last (after all other slots are known)
+if (empty($slots['room_id'])) $missing_slots[] = 'room';
 
 $all_slots_filled = empty($missing_slots) && !empty($slots['campus'])
     && !empty($slots['date']) && !empty($slots['start'])
-    && !empty($slots['end']) && !empty($slots['purpose']);
+    && !empty($slots['end']) && !empty($slots['purpose'])
+    && !empty($slots['room_id']);
 
 // Max hours cap: use the system rule directly (configured in Settings → Arbitration)
 $effective_max_hours = $rule_max_hours;
+
+// ── Room options for Step 5 ───────────────────────────────────────────────────
+// Queried when campus+date+time+purpose are all set but room is not yet chosen.
+// Builds the chip list the AI will present, and also pre-matches the faculty's
+// message against room names so room_id is stored before the AI call.
+$ctx_room_options = '';
+$room_options_list = [];
+if (!empty($slots['campus']) && !empty($slots['date'])
+    && !empty($slots['start']) && !empty($slots['end'])
+    && !empty($slots['purpose']) && empty($slots['room_id'])) {
+
+    $ro_campus_id = ($slots['campus'] === 'cite') ? 2 : 1;
+    $ro_rooms_stmt = $conn->prepare(
+        "SELECT r.room_id, r.room_name, r.room_code,
+                COALESCE(r.floor_label, CONCAT(r.floor_number, 'F')) AS floor_label,
+                b.name AS building_name
+           FROM tbl_rooms r
+           JOIN tbl_buildings b ON b.building_id = r.building_id
+          WHERE b.campus_id   = ?
+            AND r.status      = 'Available'
+            AND r.is_archived = 0
+          ORDER BY b.sort_order ASC, r.floor_number ASC, r.sort_order ASC"
+    );
+    if ($ro_rooms_stmt) {
+        $ro_rooms_stmt->bind_param('i', $ro_campus_id);
+        $ro_rooms_stmt->execute();
+        $ro_all_rooms = $ro_rooms_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $ro_rooms_stmt->close();
+
+        if (!empty($ro_all_rooms)) {
+            require_once __DIR__ . '/../core/room-buffer.php';
+            $ro_holds = ps_room_buffer_ensure_column($conn)
+                ? "(status = 'Approved' OR (status = 'Waiting' AND buffer_until IS NOT NULL))"
+                : "status = 'Approved'";
+            $ro_ids        = array_column($ro_all_rooms, 'room_id');
+            $ro_safe_ids   = implode(',', array_map('intval', $ro_ids));
+            $ro_safe_date  = $conn->real_escape_string($slots['date']);
+            $ro_safe_start = $conn->real_escape_string($slots['start']);
+            $ro_safe_end   = $conn->real_escape_string($slots['end']);
+            $ro_conflict_q = $conn->query(
+                "SELECT DISTINCT room_id FROM tbl_room_reservations
+                  WHERE room_id IN ({$ro_safe_ids})
+                    AND reservation_date = '{$ro_safe_date}'
+                    AND {$ro_holds}
+                    AND start_time < '{$ro_safe_end}'
+                    AND end_time   > '{$ro_safe_start}'"
+            );
+            $ro_conflicted = [];
+            if ($ro_conflict_q) {
+                foreach ($ro_conflict_q->fetch_all(MYSQLI_ASSOC) as $rc) {
+                    $ro_conflicted[(int)$rc['room_id']] = true;
+                }
+            }
+            try {
+                require_once __DIR__ . '/../core/class-schedule.php';
+                foreach (cs_rooms_with_conflict($conn, array_map('intval', $ro_ids), $slots['date'], $slots['start'], $slots['end']) as $cs_rid) {
+                    $ro_conflicted[$cs_rid] = true;
+                }
+            } catch (Throwable $e) {
+                error_log('[room-assistant] room options class check: ' . $e->getMessage());
+            }
+            foreach ($ro_all_rooms as $ro_r) {
+                if (!isset($ro_conflicted[(int)$ro_r['room_id']])) {
+                    $room_options_list[] = $ro_r;
+                }
+            }
+        }
+    }
+
+    if (empty($room_options_list)) {
+        $ctx_room_options = 'NO AVAILABLE ROOMS — all rooms at this campus are fully booked for this time slot.';
+    } else {
+        $ctx_room_options = implode("\n", array_map(fn($r) =>
+            '- Room ID ' . $r['room_id'] . ': ' . $r['room_name']
+            . ' (' . $r['room_code'] . ', ' . $r['floor_label'] . ') — ' . $r['building_name'],
+            $room_options_list));
+    }
+}
+
+// ── Room-name matching: set room_id from chip text before the AI runs ─────────
+// When faculty taps a chip like "Room 116 — Building C", match the message
+// against room_options_list and store room_id immediately — more reliable than
+// waiting for the AI to emit INTENT:slot_room:{id}.
+if (!empty($room_options_list) && empty($slots['room_id'])) {
+    $msg_lower = mb_strtolower(trim($raw_message));
+    foreach ($room_options_list as $ro_cand) {
+        $cand_name = mb_strtolower((string)($ro_cand['room_name'] ?? ''));
+        $cand_bldg = mb_strtolower((string)($ro_cand['building_name'] ?? ''));
+        $cand_full = $cand_name . ' ' . "\xe2\x80\x94" . ' ' . $cand_bldg;
+        $cand_code = mb_strtolower((string)($ro_cand['room_code'] ?? ''));
+        if ($msg_lower === $cand_name
+            || $msg_lower === $cand_full
+            || ($cand_code !== '' && $msg_lower === $cand_code)
+            || str_contains($msg_lower, $cand_name)
+        ) {
+            $slots['room_id']   = (int)$ro_cand['room_id'];
+            $slots['room_name'] = (string)$ro_cand['room_name'];
+            break;
+        }
+    }
+}
 
 // ── Live available time slots (queried when campus + date are both known) ─────
 // Only fetch when we are at the time-collection step (campus and date confirmed,
@@ -1104,6 +1214,10 @@ $campus_instruction = $ask_campus
     ? "\n## IMPORTANT — CAMPUS UNKNOWN\nThe faculty asked about availability but did not specify a campus. Ask: \"Which campus?\" and present exactly two chip options:\n→ PUP Main\n→ PUP CITE\nSignal: INTENT:slot_question:campus"
     : '';
 
+// Pre-compute values for heredoc interpolation (the ?? operator is not valid inside {})
+$slot_campus_label = $slots['campus'] ?? '';
+$slot_date_label   = $slots['date']   ?? '';
+
 // Intent gate — appended after system prompt
 $php_reserve_intent = ai_is_reserve_intent($raw_message);
 $intent_gate = $php_reserve_intent && !$all_slots_filled
@@ -1161,7 +1275,7 @@ If the faculty types a date beyond {$rule_advance_days} days from today: tell th
 **STEP 3 — Time**
 Maximum hours for a single reservation: {$effective_max_hours} hours.
 
-FREE TIME WINDOWS for {$slots['campus']} on {$slots['date']}:
+FREE TIME WINDOWS for {$slot_campus_label} on {$slot_date_label}:
 {$ctx_live_slots}
 
 RULES for time chips:
@@ -1179,8 +1293,20 @@ RULES for time chips:
 **STEP 4 — Purpose**
 Chips: [Class session] [Faculty meeting] [Org activity] [Seminar] [Other — type it] [Exit reservation]
 
-**STEP 5 — Room (auto-selected, no question asked)**
-System picks the best available room from AVAILABLE ROOMS. You confirm the room name in the summary.
+**STEP 5 — Room**
+Show the faculty the available rooms and ask them to pick one. Present each room as a chip.
+
+AVAILABLE ROOMS FOR THIS SLOT:
+{$ctx_room_options}
+
+RULES for room chips:
+- If the list says "NO AVAILABLE ROOMS": tell the faculty all rooms are booked for that time and emit INTENT:slots_exit so the flow resets.
+- List each room as one chip: show room name and building (e.g. "Room C101 — Building C"). Keep chips short.
+- Maximum 8 room chips. If more than 8 are available, show the first 8 ordered as listed.
+- Always add [Exit reservation] as the last chip.
+- When the faculty picks a room chip, emit: INTENT:slot_room:{room_id}
+  where {room_id} is the numeric Room ID from the AVAILABLE ROOMS list above. Example: INTENT:slot_room:12
+- After faculty picks a room, confirm the full booking summary and emit INTENT:slots_complete.
 
 ### CHIP FORMAT
 When you need to ask for a slot, include a CHIP_OPTIONS block at the very end of your message.
@@ -1212,12 +1338,11 @@ Where {slot_name} is exactly one of: campus, date, time, purpose
 📅 Date: [date in readable format]
 🕐 Time: [start] – [end]
 📋 Purpose: [purpose]
-📍 Campus: [campus name]
-I'll find the best available room at the moment you confirm.
+📍 Room: [room name] — [building name]
 Shall I book it?"
 Then append: INTENT:slots_complete
 
-IMPORTANT: Never name a specific room in the confirmation message. Room selection happens at booking time, not before. Only the date, time, purpose, and campus are confirmed at this step.
+IMPORTANT: By the time you emit INTENT:slots_complete, the room MUST already be confirmed (all 6 slots set). Do NOT emit INTENT:slots_complete until the faculty has picked a room from the STEP 5 chips.
 
 ### CANCEL SIGNALS (unchanged — these are for cancelling existing reservations, not exiting slot flow)
 {$rule_cutoff} cutoff rule applies. See FACULTY CONTEXT for reservation IDs.
@@ -1259,6 +1384,61 @@ PROMPT;
 
 $system_prompt .= $intent_gate;
 
+// ── Confirmation short-circuit ───────────────────────────────────────────────
+// When all 6 slots are confirmed and the faculty sends a plain "yes/ok/confirm",
+// bypass the AI entirely: refund the rate-limit entry and return intent_slots_complete
+// directly. This prevents the AI from replying "successfully booked" before
+// reserve-confirm.php has actually been called.
+$confirm_words = [
+    'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'confirm', 'book it',
+    'book', 'sure', 'proceed', 'go ahead', 'do it', 'submit', 'reserve it',
+    'yes please', 'go', 'confirmed', 'correct', 'sounds good', 'looks good',
+];
+$is_confirm_word = in_array(mb_strtolower(trim($raw_message)), $confirm_words, true);
+
+if ($all_slots_filled && $is_confirm_word) {
+    // Refund the rate-limit log entry — the AI was not called
+    if ($log_insert_id > 0) {
+        $refund_stmt = $conn->prepare("DELETE FROM tbl_ai_chat_log WHERE id = ?");
+        if ($refund_stmt) {
+            $refund_stmt->bind_param('i', $log_insert_id);
+            $refund_stmt->execute();
+            $refund_stmt->close();
+        }
+    }
+    $chat_history[] = ['role' => 'assistant', 'content' => 'Submitting your reservation now...'];
+    if (count($chat_history) > 20) { $chat_history = array_slice($chat_history, -20); }
+    ob_end_clean();
+    http_response_code(200);
+    echo json_encode([
+        'status'                      => 'success',
+        'reply'                       => '',
+        'remaining'                   => max(0, $RATE_LIMIT - $rl_count),
+        'chip_options'                => [],
+        'intent_locked'               => true,
+        'intent_slot_question'        => null,
+        'intent_slots_complete'       => true,
+        'intent_slots_exit'           => false,
+        'slots_payload'               => [
+            'campus'    => $slots['campus']    ?? '',
+            'date'      => $slots['date']      ?? '',
+            'start'     => $slots['start']     ?? '',
+            'end'       => $slots['end']       ?? '',
+            'purpose'   => $slots['purpose']   ?? '',
+            'room_id'   => (int)($slots['room_id']   ?? 0),
+            'room_name' => (string)($slots['room_name'] ?? ''),
+        ],
+        'intent_cancel_confirm'       => null,
+        'intent_cancel_confirm_multi' => null,
+        'intent_cancel_pick'          => false,
+        'cancel_pick_options'         => [],
+        'ask_campus'                  => false,
+        'intent_reserve'              => false,
+        'reserve_prefill'             => [],
+    ]);
+    exit;
+}
+
 // ── 15. Call Groq ─────────────────────────────────────────────────────────────
 $groq_url = 'https://api.openai.com/v1/chat/completions';
 
@@ -1292,6 +1472,12 @@ $groq_context = stream_context_create([
         'ignore_errors' => true,
     ],
 ]);
+
+// Release the session lock before the AI API call so concurrent requests
+// (e.g. the faculty clicking "Yes, book it" while the AI is responding) are
+// not blocked waiting for this session. The session data is already committed.
+// We re-acquire it after the API call to write back the assistant reply.
+session_write_close();
 
 $response    = @file_get_contents($groq_url, false, $groq_context);
 $curl_error  = ($response === false) ? 'file_get_contents failed' : '';
@@ -1346,6 +1532,11 @@ if ($reply === '') {
 
 // ── 17. Extract intent signals ────────────────────────────────────────────────
 
+// Re-acquire the session to write slot state and chat history from the AI response.
+session_start();
+$slots        = &$_SESSION['ai_slots'];
+$chat_history = &$_SESSION['ai_chat_history'];
+
 // Extract CHIP_OPTIONS block from reply
 $chip_options  = [];
 $intent_locked = false; // true = lock input, waiting for chip
@@ -1394,7 +1585,29 @@ if (str_contains($reply, 'INTENT:slots_complete')) {
     $intent_locked = true;
     $slot_attempts = 0;
     // Build the confirm payload with collected slot data
-    // The JS confirm chip will POST this to chat-reserve.php
+    // The JS confirm chip will POST this to reserve-confirm.php
+}
+
+// INTENT:slot_room:{id} — AI confirmed a specific room for the booking
+if (preg_match('/INTENT:slot_room:(\d+)/', $reply, $rm_m)) {
+    $picked_room_id = (int)$rm_m[1];
+    $reply = trim(preg_replace('/INTENT:slot_room:\d+/', '', $reply));
+    // Verify the room exists and is bookable (security: prevent AI from hallucinating IDs)
+    $rp_stmt = $conn->prepare(
+        "SELECT r.room_id, r.room_name FROM tbl_rooms r
+          WHERE r.room_id = ? AND r.status = 'Available' AND r.is_archived = 0
+          LIMIT 1"
+    );
+    if ($rp_stmt) {
+        $rp_stmt->bind_param('i', $picked_room_id);
+        $rp_stmt->execute();
+        $rp_row = $rp_stmt->get_result()->fetch_assoc();
+        $rp_stmt->close();
+        if ($rp_row) {
+            $slots['room_id']   = $picked_room_id;
+            $slots['room_name'] = (string)$rp_row['room_name'];
+        }
+    }
 }
 
 // INTENT:slots_exit — faculty cancelled the reservation flow
@@ -1479,13 +1692,15 @@ $cancel_pick_options = array_map(fn($r) => [
     'time' => substr($r['start_time'], 0, 5) . ' – ' . substr($r['end_time'], 0, 5),
 ], $res_rows);
 
-// Slots payload for the confirm chip (sent to chat-reserve.php by JS)
+// Slots payload for the confirm chip (sent to reserve-confirm.php by JS)
 $slots_payload = $intent_slots_complete ? [
-    'campus'   => $slots['campus']  ?? '',
-    'date'     => $slots['date']    ?? '',
-    'start'    => $slots['start']   ?? '',
-    'end'      => $slots['end']     ?? '',
-    'purpose'  => $slots['purpose'] ?? '',
+    'campus'    => $slots['campus']    ?? '',
+    'date'      => $slots['date']      ?? '',
+    'start'     => $slots['start']     ?? '',
+    'end'       => $slots['end']       ?? '',
+    'purpose'   => $slots['purpose']   ?? '',
+    'room_id'   => (int)($slots['room_id']   ?? 0),
+    'room_name' => (string)($slots['room_name'] ?? ''),
 ] : null;
 
 ob_end_clean();

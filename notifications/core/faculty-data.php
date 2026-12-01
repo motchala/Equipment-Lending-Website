@@ -22,6 +22,7 @@
  *   tbl_room_issues         → issue received / resolved / dismissed
  *   tbl_users               → recent password change
  *   tbl_login_attempts      → failed sign-in attempts on the account
+ *   tbl_faculty_admin_notice → admin notices (overdue alerts only while the linked loan remains overdue)
  *   fnotif_static_notices() → fixed System notices every faculty account gets
  *
  * Every source is optional: if a table/column hasn't been migrated yet, or a
@@ -88,6 +89,15 @@ if (!function_exists('fnotif_ensure_admin_notice_table')) {
                 PRIMARY KEY (`id`),
                 KEY `idx_faculty_time` (`faculty_id`, `created_at`),
                 KEY `idx_request` (`request_id`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
+        $conn->query(
+            "CREATE TABLE IF NOT EXISTS `tbl_faculty_admin_notice_daily` (
+                `faculty_id` varchar(50) NOT NULL,
+                `notice_date` date NOT NULL,
+                `request_id` int(11) DEFAULT NULL,
+                `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+                PRIMARY KEY (`faculty_id`, `notice_date`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
     }
@@ -425,6 +435,18 @@ if (!function_exists('fnotif_date_ts')) {
         } catch (Exception $ex) {
             return 0;
         }
+    }
+}
+
+if (!function_exists('fnotif_overdue_duration')) {
+    function fnotif_overdue_duration(int $seconds): string
+    {
+        $minutes = max(1, intdiv(max(0, $seconds), 60));
+        if ($minutes < 60) return $minutes . ' ' . ($minutes === 1 ? 'minute' : 'minutes');
+        $hours = intdiv($minutes, 60);
+        if ($hours < 24) return $hours . ' ' . ($hours === 1 ? 'hour' : 'hours');
+        $days = intdiv($hours, 24);
+        return $days . ' ' . ($days === 1 ? 'day' : 'days');
     }
 }
 
@@ -778,9 +800,11 @@ if (!function_exists('fnotif_build_list')) {
                         break;
 
                     case 'Overdue':
-                        $dueTs    = fnotif_date_ts($conn, $r['return_date']);
-                        $daysLate = max(0, (int)floor(($now - $dueTs) / 86400));
-                        $lateStr  = $daysLate . ' day' . ($daysLate !== 1 ? 's' : '');
+                        $dueTime = !empty($r['return_time']) ? (string)$r['return_time'] : '23:59:59';
+                        $dueTs = fnotif_date_ts($conn, $r['return_date'], $dueTime);
+                        $lateStr = fnotif_overdue_duration($now - $dueTs);
+                        $dueLabel = date('M j, Y', $dueTs);
+                        if (!empty($r['return_time'])) $dueLabel .= ' ' . date('g:i A', $dueTs);
                         $add([
                             'key' => 'overdue-' . $id,
                             'cat' => 'overdue',
@@ -788,14 +812,14 @@ if (!function_exists('fnotif_build_list')) {
                             'icon_class' => 'ni-overdue',
                             'urgent' => true,
                             'title' => 'Overdue: ' . $equip,
-                            'body'  => ($daysLate > 0 ? '<strong>' . $e($lateStr) . '</strong> overdue.' : '<strong>Past its return time.</strong>') . ' Please return it.',
-                            'short' => ($daysLate > 0 ? '<strong>' . $e($lateStr) . '</strong> overdue' : '<strong>Past its return time</strong>') . ' — please return',
+                            'body'  => '<strong>Overdue by ' . $e($lateStr) . '.</strong> Please return it.',
+                            'short' => '<strong>Overdue by ' . $e($lateStr) . '</strong> — please return',
                             'ts'    => $dueTs,
                             'time_label' => 'Due ' . date('M j', $dueTs),
                             'detail' => [
                                 $d('Equipment', $ctx['unit']),
-                                $d('Due Date', $returnStr, true),
-                                $d('Days Overdue', $lateStr, true),
+                                $d('Due Date', $dueLabel, true),
+                                $d('Late By', $lateStr, true),
                             ],
                             'link' => $lendingLink,
                         ]);
@@ -1194,10 +1218,12 @@ if (!function_exists('fnotif_build_list')) {
         try {
             fnotif_ensure_admin_notice_table($conn);
             $stmt = $conn->prepare(
-                'SELECT id, request_id, admin_name, title, message, created_at
-                   FROM tbl_faculty_admin_notice
-                  WHERE faculty_id = ?
-                  ORDER BY created_at DESC
+                'SELECT n.id, n.request_id, n.admin_name, n.title, n.message, n.created_at,
+                        r.status AS request_status
+                   FROM tbl_faculty_admin_notice n
+                   LEFT JOIN tbl_requests r ON r.id = n.request_id
+                  WHERE n.faculty_id = ?
+                  ORDER BY n.created_at DESC
                   LIMIT 100'
             );
             if ($stmt) {
@@ -1205,14 +1231,21 @@ if (!function_exists('fnotif_build_list')) {
                 $stmt->execute();
                 $res = $stmt->get_result();
                 while ($notice = $res->fetch_assoc()) {
+                    $title = (string)$notice['title'];
+                    $isOverdueNotice = strpos($title, 'Immediate Return Required: ') === 0;
+                    if ($isOverdueNotice && (string)($notice['request_status'] ?? '') !== 'Overdue') {
+                        continue;
+                    }
+                    $noticeCategory = $isOverdueNotice ? 'overdue' : 'borrow';
                     $sentTs = fnotif_db_timestamp($conn, $notice['created_at'] ?? null, $now);
                     $add([
                         'key'        => 'adminnotice-' . (int)$notice['id'],
-                        'cat'        => 'overdue',
-                        'icon'       => 'priority_high',
-                        'icon_class' => 'ni-overdue',
-                        'urgent'     => true,
-                        'title'      => (string)$notice['title'],
+                        'cat'        => $noticeCategory,
+                        'pref_family' => $isOverdueNotice ? 'overdue' : 'equipment',
+                        'icon'       => $isOverdueNotice ? 'priority_high' : 'campaign',
+                        'icon_class' => $isOverdueNotice ? 'ni-overdue' : 'ni-alert',
+                        'urgent'     => $isOverdueNotice,
+                        'title'      => $title,
                         'body'       => $e((string)$notice['message']),
                         'ts'         => $sentTs,
                         'time_label' => 'Admin notice',
@@ -1279,7 +1312,7 @@ if (!function_exists('fnotif_build_list')) {
         $items = array_slice($items, 0, $FEED_LIMIT);
 
         // Internal flag — clients only ever receive live, non-deleted items.
-        foreach ($items as &$i) unset($i['is_deleted'], $i['batch'], $i['due'], $i['unit'], $i['short'], $i['merge']);
+        foreach ($items as &$i) unset($i['is_deleted'], $i['batch'], $i['due'], $i['unit'], $i['short'], $i['merge'], $i['pref_family']);
         unset($i);
 
         return $items;

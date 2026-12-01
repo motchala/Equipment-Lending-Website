@@ -122,7 +122,9 @@ $stat_approved  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM
 $stat_declined  = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_requests WHERE status='Declined' AND COALESCE(arbitration_rule,'')='override'"))['c'];
 $stat_overdue   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_requests WHERE status='Overdue'"))['c'];
 $stat_inv_total = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_inventory WHERE is_archived=0"))['c'];
-$stat_inv_low   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity<=2 AND is_archived=0"))['c'];
+require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+$inv_low_threshold = (int)ArbitrationConfig::get($conn, 'low_stock_threshold');   // Settings → Arbitration → Low-stock warning
+$stat_inv_low   = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity>0 AND quantity<=" . $inv_low_threshold . " AND is_archived=0"))['c'];
 $stat_total_req = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) c FROM tbl_requests WHERE NOT (status='Declined' AND COALESCE(arbitration_rule,'')<>'override') AND status <> 'Cancelled'"))['c'];
 
 

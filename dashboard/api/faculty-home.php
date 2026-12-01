@@ -38,6 +38,7 @@ $conn = getDB();
 
 // Same housekeeping the page and the My Activity refresh run (auto-decline, overdue, no-shows)
 require_once __DIR__ . '/../../activity/core/faculty-data.php';   // also loads BookingSchedule, notifications, quotas
+require_once __DIR__ . '/../core/faculty-stats.php';
 BookingSchedule::ensureSchema($conn);
 fact_eq_housekeeping($conn);
 
@@ -50,16 +51,13 @@ while ($requests_raw && ($row = mysqli_fetch_assoc($requests_raw))) {
     $requests_js[] = $row;
 }
 
-// Counts the view reads (same exact-status counts as the page)
-$stat_waiting = $stat_approved = $stat_on_loan = $stat_overdue = 0;
-foreach ($requests_js as $r) {
-    switch ($r['status'] ?? '') {
-        case 'Waiting':  $stat_waiting++;  break;
-        case 'Approved': $stat_approved++; break;
-        case 'On Loan':  $stat_on_loan++;  break;
-        case 'Overdue':  $stat_overdue++;  break;
-    }
-}
+$faculty_request_stats = faculty_dashboard_request_stats($requests_js);
+$stat_total    = $faculty_request_stats['total'];
+$stat_waiting  = $faculty_request_stats['waiting'];
+$stat_approved = $faculty_request_stats['approved'];
+$stat_on_loan  = $faculty_request_stats['on_loan'];
+$stat_declined = $faculty_request_stats['declined'];
+$stat_overdue  = $faculty_request_stats['overdue'];
 
 // Room reservations (same file the page uses; reads $conn and $uid_safe)
 require __DIR__ . '/../../activity/core/faculty-reservations-data.php';

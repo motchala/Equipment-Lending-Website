@@ -84,6 +84,18 @@ if (!function_exists('ps_days_label')) {
     }
 }
 
+if (!function_exists('ps_minutes_label')) {
+    /** 60 -> "1 hour", 120 -> "2 hours", 30 -> "30 minutes", 90 -> "90 minutes" */
+    function ps_minutes_label(int $min): string
+    {
+        if ($min >= 60 && $min % 60 === 0) {
+            $h = intdiv($min, 60);
+            return $h . ($h === 1 ? ' hour' : ' hours');
+        }
+        return $min . ($min === 1 ? ' minute' : ' minutes');
+    }
+}
+
 if (!function_exists('ps_ahead_label')) {
     /** 14 -> "2 weeks", 21 -> "3 weeks", 10 -> "10 days" */
     function ps_ahead_label(int $days): string
@@ -126,6 +138,17 @@ if (!function_exists('ps_operating_hours')) {
             'aheadLabel' => ps_ahead_label((int)$c['equip_max_advance_days']),
             'durations'  => array_values(array_map('intval', (array)$c['equip_durations'])),
             'maxDays'    => (int)$c['max_borrow_days'],
+            // rules the Help text quotes (all from Settings → Arbitration)
+            'cancelMin'      => (int)$c['equip_cancel_cutoff_min'],
+            'cancelLabel'    => ps_minutes_label((int)$c['equip_cancel_cutoff_min']),
+            'maxExtensions'  => min(1, (int)$c['max_extensions']),   // an extension can only be used once per loan
+            'letterRequired' => (bool)$c['rule_missing_doc_block_enabled'],
+            'overdueBlock'   => (bool)$c['rule_overdue_block_enabled'],
+            'maxItems'       => (int)$c['max_items_per_borrower'],
+            'maxStudentSlots' => (int)$c['max_student_slots'],
+            'maxSharedPoints' => (int)$c['max_shared_points'],
+            'maxStudentItems' => (int)$c['max_items_per_student'],
+            'bufferMin'      => defined('EQ_BUFFER_MINUTES') ? (int)EQ_BUFFER_MINUTES : 10,
         ];
         $room = [
             'start'      => ps_clock_label((string)$c['room_day_start']),
@@ -135,6 +158,14 @@ if (!function_exists('ps_operating_hours')) {
             'aheadDays'  => (int)$c['room_max_advance_weeks'] * 7,
             'aheadLabel' => ps_ahead_label((int)$c['room_max_advance_weeks'] * 7),
             'maxActive'  => (int)$c['room_max_active'],
+            // rules the Help text quotes (all from Settings → Arbitration)
+            'cancelMin'      => (int)$c['room_cancel_cutoff_min'],
+            'cancelLabel'    => ps_minutes_label((int)$c['room_cancel_cutoff_min']),
+            'maxHours'       => (int)$c['room_max_hours'],
+            'sameDayAuto'    => (bool)$c['room_same_day_auto'],
+            'letterRequired' => (bool)$c['room_letter_required'],
+            'expiryMode'     => (string)$c['room_expiry_mode'],   // day | start | never
+            'bufferMin'      => defined('PS_ROOM_BUFFER_MINUTES') ? (int)PS_ROOM_BUFFER_MINUTES : 10,
         ];
         $equip['hours']   = $equip['start'] . ' – ' . $equip['end'];    // "7:00 AM – 8:00 PM"
         $equip['hoursTo'] = $equip['start'] . ' to ' . $equip['end'];   // "7:00 AM to 8:00 PM"

@@ -125,7 +125,7 @@ function rpt_most_borrowed(mysqli $conn, ?string $from, ?string $to): array
 
     return rpt_envelope(
         'Most Borrowed Equipment', $from, $to,
-        ['Equipment', 'Total Item Borrowed', 'No. of Borrowers'],
+        ['Equipment', 'Borrowings', 'No. of Borrowers'],
         $rows
     );
 }
@@ -302,26 +302,28 @@ function rpt_room_summary(mysqli $conn, ?string $from, ?string $to): array
 
 function rpt_overdue_history(mysqli $conn, ?string $from, ?string $to): array
 {
-    $dc  = rpt_date_clauses('r.borrow_time', $from, $to);
+    $borrowMoment = "TIMESTAMP(r.borrow_date, COALESCE(r.borrow_time, '00:00:00'))";
+    $dueMoment = "TIMESTAMP(r.return_date, COALESCE(r.return_time, '23:59:59'))";
+    $dc  = rpt_date_clauses($borrowMoment, $from, $to);
     $sql = "SELECT r.faculty_name,
                    r.equipment_name,
-                   DATE(r.borrow_time)             AS borrow_date,
-                   DATE(r.return_time)             AS due_date,
+                   r.borrow_date                  AS borrow_date,
+                   r.return_date                  AS due_date,
                    CASE
                      WHEN r.status = 'Overdue'
-                       THEN DATEDIFF(NOW(), r.return_time)
-                     WHEN r.status = 'Returned' AND r.returned_at > r.return_time
-                       THEN DATEDIFF(r.returned_at, r.return_time)
+                       THEN TIMESTAMPDIFF(DAY, $dueMoment, NOW())
+                     WHEN r.status = 'Returned' AND r.returned_at > $dueMoment
+                       THEN TIMESTAMPDIFF(DAY, $dueMoment, r.returned_at)
                      ELSE 0
                    END AS days_overdue
               FROM tbl_requests r
              WHERE r.status IN ('Overdue','Returned')
                AND (
                      r.status = 'Overdue'
-                  OR (r.status = 'Returned' AND r.returned_at > r.return_time)
+                  OR (r.status = 'Returned' AND r.returned_at > $dueMoment)
                )
                " . ($dc['sql'] ? str_replace('WHERE', 'AND', $dc['sql']) : '') . "
-          ORDER BY days_overdue DESC, r.borrow_time DESC
+          ORDER BY days_overdue DESC, $borrowMoment DESC
           LIMIT 200";
 
     $stmt = $conn->prepare($sql);

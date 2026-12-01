@@ -1,9 +1,9 @@
 <?php
 /**
- * upload-check.php — TEMPORARY diagnostic for equipment image uploads.
+ * equipment-booking/diagnostics/upload-check.php — TEMPORARY diagnostic for equipment image uploads.
  * Admin-only. Open it while signed in as admin, copy what it shows, then DELETE this file.
  */
-require_once __DIR__ . '/shared/core/site-paths.php';
+require_once dirname(__DIR__, 2) . '/shared/core/site-paths.php';
 require_once PS_ROOT . '/config/env.php';
 load_env();
 require_once PS_ROOT . '/config/session.php';
@@ -80,4 +80,4 @@ td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-ali
 <tr><td><?= htmlspecialchars($label) ?></td><td class="<?= $ok ? 'ok' : 'bad' ?>"><?= $ok ? 'OK' : 'PROBLEM' ?></td><td><?= htmlspecialchars($detail) ?></td></tr>
 <?php endforeach; ?>
 </table>
-<p>Copy this table and send it back, then <b>delete upload-check.php</b> from the server.</p>
+<p>Copy this table and send it back, then <b>remove equipment-booking/diagnostics/upload-check.php</b> from the server.</p>

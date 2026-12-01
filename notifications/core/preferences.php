@@ -247,7 +247,10 @@ if (!function_exists('notif_prefs_filter_items')) {
         $map = notif_pref_family_map($audience);
         return array_values(array_filter($items, function ($i) use ($map, $prefs) {
             $prefix = explode('-', (string)($i['key'] ?? ''), 2)[0];
-            $fam = $map[$prefix] ?? null;
+            $fam = $i['pref_family'] ?? ($map[$prefix] ?? null);
+            if (!is_string($fam) || !array_key_exists($fam, $prefs)) {
+                $fam = $map[$prefix] ?? null;
+            }
             return $fam === null || !empty($prefs[$fam]);
         }));
     }

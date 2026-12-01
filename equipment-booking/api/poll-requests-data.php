@@ -28,10 +28,14 @@ ps_pseudo_cron_tick($conn);
 
 $today = date('Y-m-d');
 
+// Low-stock limit from Settings → Arbitration (same number the Equipment screen, Dashboard and bell use)
+require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+$low_stock_t = (int)ArbitrationConfig::get($conn, 'low_stock_threshold');
+
 // -- Status housekeeping (one shared routine, see core/request-decision.php) ----
 // The tick above already declined undecided requests past their deadline (12:01 AM on the
-// borrow date). This marks loans that are out and past their return time as Overdue, closes
-// bookings nobody collected, and applies stock for bookings that have started.
+// borrow date). This marks loans overdue one hour after the return time, closes bookings nobody
+// collected, and applies stock for bookings that have started.
 BookingSchedule::tick($conn);
 
 // ── Stats ──────────────────────────────────────────────────────────────────
@@ -43,7 +47,7 @@ foreach (
         'declined'  => "SELECT COUNT(*) c FROM tbl_requests WHERE status='Declined' AND COALESCE(arbitration_rule,'')='override'",
         'overdue'   => "SELECT COUNT(*) c FROM tbl_requests WHERE status='Overdue'",
         'inv_total' => "SELECT COUNT(*) c FROM tbl_inventory WHERE is_archived=0",
-        'inv_low'   => "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity<=2 AND is_archived=0",
+        'inv_low'   => "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity>0 AND quantity<=" . $low_stock_t . " AND is_archived=0",
         'total_req' => "SELECT COUNT(*) c FROM tbl_requests WHERE NOT (status='Declined' AND COALESCE(arbitration_rule,'')<>'override') AND status <> 'Cancelled'",
     ] as $key => $sql
 ) {
@@ -56,15 +60,17 @@ $_sa_col = $conn->query("SHOW COLUMNS FROM tbl_requests LIKE 'submitted_as'");
 $_has_sa = $_sa_col && $_sa_col->num_rows > 0;
 $_bid_col = $conn->query("SHOW COLUMNS FROM tbl_requests LIKE 'batch_id'");
 $_has_bid = $_bid_col && $_bid_col->num_rows > 0;
+$_course_col = $conn->query("SHOW COLUMNS FROM tbl_requests LIKE 'submitted_by_course'");
+$_has_course = $_course_col && $_course_col->num_rows > 0;
 
 // Build column lists as arrays for safe concatenation
 $base_cols = ['id', 'faculty_name', 'faculty_id', 'equipment_name', 'instructor', 'room',
               'borrow_date', 'return_date', 'return_token', 'returned_at', 'status',
-              'request_date', 'reason', 'document_path', 'arbitration_rule',
-              'submitted_by_name'];
+              'request_date', 'reason', 'document_path', 'arbitration_rule', 'submitted_by_name'];
 $extra_cols = [];
 if ($_has_sa)  $extra_cols[] = 'submitted_as';
 if ($_has_bid) $extra_cols[] = 'batch_id';
+if ($_has_course) $extra_cols[] = 'submitted_by_course';
 $all_cols = array_merge($base_cols, $extra_cols);
 $col_list = implode(', ', $all_cols);
 

@@ -73,7 +73,7 @@ function ps_room_buffer_deadline(string $resDate, string $startTime, ?DateTimeIn
 {
     $tz    = new DateTimeZone('Asia/Manila');
     $now   = $now ? DateTimeImmutable::createFromInterface($now) : new DateTimeImmutable('now', $tz);
-    $limit = $now->modify('+' . PS_ROOM_BUFFER_MINUTES . ' minutes');
+    $limit = $now->add(new DateInterval('PT' . PS_ROOM_BUFFER_MINUTES . 'M'));
     $start = DateTimeImmutable::createFromFormat('Y-m-d H:i', $resDate . ' ' . substr($startTime, 0, 5), $tz);
     if ($start !== false && $start < $limit) {
         $limit = $start;
@@ -165,7 +165,8 @@ function ps_room_settle_buffers(mysqli $conn, ?DateTimeInterface $now = null): a
                     r.room_name, r.status AS room_status, r.is_archived
                FROM tbl_room_reservations rr
                JOIN tbl_rooms r ON r.room_id = rr.room_id
-              WHERE rr.status = 'Waiting' AND rr.buffer_until IS NOT NULL AND rr.buffer_until <= ?
+               WHERE rr.status = 'Waiting' AND COALESCE(rr.submitted_as, '') <> 'student'
+                 AND rr.buffer_until IS NOT NULL AND rr.buffer_until <= ?
               ORDER BY rr.request_date ASC, rr.id ASC"
         );
         if (!$sel) {
@@ -202,7 +203,9 @@ function ps_room_settle_buffers(mysqli $conn, ?DateTimeInterface $now = null): a
             // A higher-priority request for an overlapping time, filed within the tie-break window, is about to
             // come due (seconds): leave this one for the next pass so that one is decided first.
             $tw   = ArbitrationEngine::tieWindow($conn);
-            $capS = $now->modify('+' . ($tw + 2) . ' seconds')->format('Y-m-d H:i:s');
+            $capS = DateTimeImmutable::createFromInterface($now)
+                ->add(new DateInterval('PT' . ($tw + 2) . 'S'))
+                ->format('Y-m-d H:i:s');
             $riv  = $conn->prepare(
                 "SELECT rr.id, rr.faculty_id, rr.request_date, rr.submitted_as, rr.document_path
                    FROM tbl_room_reservations rr

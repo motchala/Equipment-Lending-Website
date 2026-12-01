@@ -187,6 +187,8 @@
             <div class="act-ai-chat" id="actAiChat"
     data-max-advance-days="<?= (int)RoomRules::maxAdvanceDays() ?>"
     data-max-hours="<?= (int)RoomRules::maxHours() ?>"
+    data-day-start="<?= htmlspecialchars(RoomRules::dayStart(), ENT_QUOTES) ?>"
+    data-day-end="<?= htmlspecialchars(RoomRules::dayEnd(), ENT_QUOTES) ?>"
     data-faculty-slug="<?= htmlspecialchars($user_slug ?? $_SESSION['faculty_id'] ?? '', ENT_QUOTES) ?>">
 
                 <!-- Header -->

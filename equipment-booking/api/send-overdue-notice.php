@@ -53,10 +53,11 @@ fnotif_ensure_admin_notice_table($conn);
 $requestId = (int)$rawId;
 $adminName = (string)($_SESSION['admin_name'] ?? 'Admin');
 $adminId = admin_current_id($conn);
+$noticeTransactionOpen = false;
 
 try {
     $loanStmt = $conn->prepare(
-        "SELECT id, faculty_id, faculty_name, equipment_name, return_date
+        "SELECT id, faculty_id, faculty_name, equipment_name, return_date, return_time
            FROM tbl_requests
           WHERE id = ? AND status = 'Overdue'
           LIMIT 1"
@@ -71,61 +72,97 @@ try {
         overdue_notice_response(409, 'This loan is no longer overdue, so no notice was sent.');
     }
 
-    $dueTs = strtotime((string)$loan['return_date']) ?: time();
-    $daysOverdue = max(1, (int)floor((time() - $dueTs) / 86400));
+    $dueTime = !empty($loan['return_time']) ? (string)$loan['return_time'] : '23:59:59';
+    $dueTs = (new DateTimeImmutable(
+        (string)$loan['return_date'] . ' ' . $dueTime,
+        new DateTimeZone('Asia/Manila')
+    ))->getTimestamp();
+    $lateDuration = fnotif_overdue_duration(time() - $dueTs);
     $dueLabel = date('F j, Y', $dueTs);
+    if (!empty($loan['return_time'])) $dueLabel .= ' at ' . date('g:i A', $dueTs);
     $title = OVERDUE_NOTICE_TITLE_PREFIX . $loan['equipment_name'];
     $message = 'This is an official overdue-return notice from PUPSync Admin. '
-        . $loan['equipment_name'] . ' was due on ' . $dueLabel . ' and is now '
-        . $daysOverdue . ' day' . ($daysOverdue === 1 ? '' : 's') . ' overdue. '
+        . $loan['equipment_name'] . ' was due on ' . $dueLabel . ' and is now overdue by '
+        . $lateDuration . '. '
         . 'Please return this equipment to the Admin Office immediately. Your borrowing access remains blocked until the return is recorded.';
 
-    // Once per day per faculty: the admin cannot spam the same faculty member. "Day" is the
-    // calendar day in Asia/Manila. The check and the insert are ONE statement, so two admins
-    // pressing Send at the same moment cannot both get through.
+    // The unique daily claim serializes sends for one faculty across all overdue loans/admins.
+    // The history check also honors notices sent before the claim table was introduced.
     $nowStr    = date('Y-m-d H:i:s');
     $dayStart  = date('Y-m-d') . ' 00:00:00';
+    $dayEnd    = date('Y-m-d', strtotime('tomorrow')) . ' 00:00:00';
     $unlockTs  = strtotime('tomorrow');
     $titleLike = OVERDUE_NOTICE_TITLE_PREFIX . '%';
     $facultyId = (string)$loan['faculty_id'];
 
-    $insert = $conn->prepare(
-        'INSERT INTO tbl_faculty_admin_notice
-            (faculty_id, request_id, admin_id, admin_name, title, message, created_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?
-           FROM DUAL
-          WHERE NOT EXISTS (
-                SELECT 1 FROM tbl_faculty_admin_notice
-                 WHERE faculty_id = ? AND title LIKE ? AND created_at >= ?)'
-    );
-    if (!$insert) throw new RuntimeException('Could not prepare the notice.');
-    $insert->bind_param('siisssssss', $facultyId, $requestId, $adminId, $adminName, $title, $message, $nowStr, $facultyId, $titleLike, $dayStart);
-    if (!$insert->execute()) {
-        $insert->close();
-        throw new RuntimeException('Could not send the notice.');
-    }
-    $sent = $insert->affected_rows === 1;
-    $insert->close();
+    $conn->begin_transaction();
+    $noticeTransactionOpen = true;
 
-    if (!$sent) {
-        $lastAt = null;
-        $last = $conn->prepare('SELECT MAX(created_at) FROM tbl_faculty_admin_notice WHERE faculty_id = ? AND title LIKE ? AND created_at >= ?');
-        if ($last) {
-            $last->bind_param('sss', $facultyId, $titleLike, $dayStart);
-            $last->execute();
-            $last->bind_result($lastAt);
-            $last->fetch();
-            $last->close();
-        }
-        $when = isset($lastAt) && $lastAt !== null
-            ? ' at ' . date('g:i A', strtotime((string)$lastAt))
-            : '';
+    $prior = $conn->prepare(
+        'SELECT MAX(created_at) AS sent_at
+           FROM tbl_faculty_admin_notice
+          WHERE faculty_id = ? AND title LIKE ? AND created_at >= ? AND created_at < ?'
+    );
+    if (!$prior) throw new RuntimeException('Could not check the daily notice limit.');
+    $prior->bind_param('ssss', $facultyId, $titleLike, $dayStart, $dayEnd);
+    $prior->execute();
+    $priorAt = $prior->get_result()->fetch_assoc()['sent_at'] ?? null;
+    $prior->close();
+    if ($priorAt !== null) {
+        $conn->rollback();
+        $noticeTransactionOpen = false;
+        $when = ' at ' . date('g:i A', strtotime((string)$priorAt));
         overdue_notice_response(
             429,
             'A notice was already sent to ' . $loan['faculty_name'] . ' today' . $when . '. You can send another one tomorrow.',
             ['code' => 'already_sent_today', 'faculty_id' => $facultyId, 'unlock_ts' => $unlockTs]
         );
     }
+
+    $claim = $conn->prepare(
+        'INSERT INTO tbl_faculty_admin_notice_daily (faculty_id, notice_date, request_id, created_at)
+         VALUES (?, ?, ?, ?)'
+    );
+    if (!$claim) throw new RuntimeException('Could not claim the daily notice limit.');
+    $today = date('Y-m-d');
+    $claim->bind_param('ssis', $facultyId, $today, $requestId, $nowStr);
+    $claimError = 0;
+    $claimed = false;
+    try {
+        $claimed = $claim->execute();
+    } catch (mysqli_sql_exception $e) {
+        $claimError = (int)$e->getCode();
+    }
+    if (!$claimed) {
+        if ($claimError === 0) $claimError = (int)$claim->errno;
+        $claim->close();
+        $conn->rollback();
+        $noticeTransactionOpen = false;
+        if ($claimError === 1062) {
+            overdue_notice_response(
+                429,
+                'A notice was already sent to ' . $loan['faculty_name'] . ' today. You can send another one tomorrow.',
+                ['code' => 'already_sent_today', 'faculty_id' => $facultyId, 'unlock_ts' => $unlockTs]
+            );
+        }
+        throw new RuntimeException('Could not claim the daily notice limit.');
+    }
+    $claim->close();
+
+    $insert = $conn->prepare(
+        'INSERT INTO tbl_faculty_admin_notice
+            (faculty_id, request_id, admin_id, admin_name, title, message, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)'
+    );
+    if (!$insert) throw new RuntimeException('Could not prepare the notice.');
+    $insert->bind_param('siissss', $facultyId, $requestId, $adminId, $adminName, $title, $message, $nowStr);
+    if (!$insert->execute()) {
+        $insert->close();
+        throw new RuntimeException('Could not send the notice.');
+    }
+    $insert->close();
+    $conn->commit();
+    $noticeTransactionOpen = false;
 
     admin_log_activity(
         $conn,
@@ -161,6 +198,9 @@ try {
         'unlock_ts'    => $unlockTs,
     ]);
 } catch (Throwable $e) {
+    if ($noticeTransactionOpen) {
+        $conn->rollback();
+    }
     error_log('[send-overdue-notice] ' . $e->getMessage());
     overdue_notice_response(500, 'Could not send the overdue notice. Please try again.');
 }

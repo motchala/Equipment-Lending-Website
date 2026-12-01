@@ -96,6 +96,54 @@
         clearTimeout(toastTimer);
         toastTimer = setTimeout(hideToast, ms);
     }
+
+    let _notifToastQueue = [];
+    let _notifToastActive = false;
+    let _notifConnectionIssue = '';
+    let _notifPolling = false;
+
+    function _anQueueNotificationToasts(notifications) {
+        notifications.forEach(n => {
+            if (n && n.title) _notifToastQueue.push(String(n.title));
+        });
+        _anShowNextNotificationToast();
+    }
+
+    function _anShowNextNotificationToast() {
+        if (_notifToastActive || !_notifToastQueue.length) return;
+        _notifToastActive = true;
+        showToast('New notification: ' + _notifToastQueue.shift(), 'info', 4500);
+        setTimeout(() => {
+            _notifToastActive = false;
+            _anShowNextNotificationToast();
+        }, 4800);
+    }
+
+    function _anReportNotificationIssue(error, forcedOffline) {
+        const status = error && error.status;
+        const issue = forcedOffline || (!navigator.onLine)
+            ? 'offline'
+            : error && error.name === 'AbortError' ? 'timeout'
+                : status ? 'http-' + status : 'network';
+        if (_notifConnectionIssue === issue) return;
+        _notifConnectionIssue = issue;
+        const message = issue === 'offline'
+            ? 'You are offline. Notifications cannot be refreshed until your connection returns.'
+            : issue === 'timeout'
+                ? 'The notification request timed out. Check your connection and try again.'
+                : status
+                    ? 'Could not load notifications (HTTP ' + status + '). Please try again.'
+                    : 'Could not connect to notifications. Check your connection and try again.';
+        showToast(message, 'error');
+    }
+
+    function _anFetchWithTimeout(url, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        return fetch(url, Object.assign({}, options, { signal: controller.signal }))
+            .finally(() => clearTimeout(timer));
+    }
+
     /* -- Toast queue (welcome, overdue alert, room save/archive/restore results) --
        The server renders #toast-queue only when there is something to say:
        once after a real sign-in, or after a room redirect (?room_added=1 …).
@@ -444,6 +492,10 @@
     let _anBusy = 0;             // in-flight bulk requests (polling pauses while > 0)
     const _anSelected = new Set();
 
+    function _anIsUnread(notification) {
+        return notification.is_read !== true && notification.is_read !== 1 && notification.is_read !== '1';
+    }
+
     function _getUnreadCount() {
         return document.querySelectorAll('#notifList .notif-item.unread').length;
     }
@@ -476,15 +528,6 @@
         });
     }
 
-    function _notifPost(url, key) {
-        const body = new URLSearchParams();
-        if (key) body.set('key', key);
-        body.set('csrf_token', getCsrfToken());
-        return fetch(url, { method: 'POST', body })
-            .then(r => r.json())
-            .catch(() => null);
-    }
-
     /* Cheap, local recount of the filter-pill numbers (no network round-trip).
        Called after any local action (read / unread / delete / mark-all-read) and
        after every poll, so the numbers never lag behind what is in the list.
@@ -500,14 +543,14 @@
         const bar = document.getElementById('notifFilterChips');
         if (!bar) return;
         const muted = _anMutedCats();
-        const counts = { all: 0, unread: 0, request: 0, overdue: 0, room: 0, system: 0 };
+        const counts = { all: 0, unread: 0, request: 0, overdue: 0, room: 0 };
         document.querySelectorAll('#notifList .notif-item[data-notif-key]:not(.notif-removing)').forEach(item => {
             if (muted.indexOf(item.dataset.cat) !== -1) return;
             counts.all++;
             if (item.classList.contains('unread')) counts.unread++;
             if (counts.hasOwnProperty(item.dataset.cat)) counts[item.dataset.cat]++;
         });
-        const labels = { all: 'All', unread: 'Unread', request: 'Requests', overdue: 'Overdue', room: 'Facilities', system: 'System' };
+        const labels = { all: 'All', unread: 'Unread', request: 'Requests', overdue: 'Overdue', room: 'Facilities' };
         Object.keys(labels).forEach(cat => {
             const chip = bar.querySelector('.rq-filter-chip[data-notif-filter="' + cat + '"]');
             if (chip) chip.innerHTML = _esc(labels[cat]) + (counts[cat] > 0 ? ' <span class="notif-chip-count">' + counts[cat] + '</span>' : '');
@@ -517,34 +560,13 @@
 
     function _markCardRead(card) {
         if (!card.classList.contains('unread')) return;
-        _anApplyReadState(card, true);   // class + dot + the "Mark as read/unread" button label
-        _updateBadges(_getUnreadCount());
-        _updateChipCounts();
         const key = card.dataset.notifKey;
-        if (key) _notifPost('notifications/api/notif-mark-read.php', key);
+        if (key) _anSetRead([key], true);
     }
 
     function _deleteCard(card) {
         const key = card.dataset.notifKey;
-        const wasUnread = card.classList.contains('unread');
-        _anSelected.delete(key);
-        card.classList.add('notif-removing');
-        setTimeout(() => {
-            const group = card.previousElementSibling && card.previousElementSibling.classList.contains('notif-group-label')
-                ? card.previousElementSibling : null;
-            card.remove();
-            // If that was the last card in its group, drop the now-empty group label too.
-            if (group) {
-                const next = group.nextElementSibling;
-                if (!next || !next.classList.contains('notif-item')) group.remove();
-            }
-            if (!document.querySelector('#notifList .notif-item')) _showEmptyState();
-            _updateChipCounts();
-        }, 220);
-        _updateChipCounts();
-        if (wasUnread) _updateBadges(Math.max(0, _getUnreadCount() - 1));
-        if (key) _notifPost('notifications/api/notif-delete.php', key);
-        showToast('Notification deleted.');
+        if (key) _anDelete([key]);
     }
 
     function _showEmptyState() {
@@ -670,7 +692,40 @@
         });
     }
 
+    const ANOTIF_BATCH_SIZE = 15;
+    let _anLazyShown = ANOTIF_BATCH_SIZE;
+    let _anLoadMoreButton = null;
+    let _anLazyObserver = null;
+
+    function _anLoadMore() {
+        if (!_anLoadMoreButton || _anLoadMoreButton.hidden) return;
+        _anLazyShown += ANOTIF_BATCH_SIZE;
+        filterNotifs(_anActiveFilter(), true);
+    }
+
+    function _anEnsureLoadMore() {
+        const list = document.getElementById('notifList');
+        if (!list) return;
+        _anLoadMoreButton = document.getElementById('notifLoadMore');
+        if (!_anLoadMoreButton) {
+            _anLoadMoreButton = document.createElement('button');
+            _anLoadMoreButton.type = 'button';
+            _anLoadMoreButton.id = 'notifLoadMore';
+            _anLoadMoreButton.className = 'notif-load-more';
+            _anLoadMoreButton.textContent = 'Load more notifications';
+            _anLoadMoreButton.addEventListener('click', _anLoadMore);
+            list.appendChild(_anLoadMoreButton);
+        }
+        if ('IntersectionObserver' in window && !_anLazyObserver) {
+            _anLazyObserver = new IntersectionObserver(entries => {
+                if (entries.some(entry => entry.isIntersecting)) _anLoadMore();
+            }, { root: list, rootMargin: '0px 0px 140px 0px' });
+            _anLazyObserver.observe(_anLoadMoreButton);
+        }
+    }
+
     function filterNotifs(cat, keepSelection) {
+        const previousFilter = _anActiveFilter();
         // A selection / pending delete must never silently follow you to a different pill.
         if (!keepSelection) {
             _anSelected.clear();
@@ -689,14 +744,17 @@
             if (allBtn) allBtn.classList.add('active');
         }
 
-        let anyCardVisible = false;
+        if (previousFilter !== cat) _anLazyShown = ANOTIF_BATCH_SIZE;
+        const matches = _anCards().filter(item => {
+            if (cat === 'all') return true;
+            if (cat === 'unread') return item.classList.contains('unread');
+            return item.dataset.cat === cat;
+        });
+        const visibleKeys = new Set(matches.slice(0, _anLazyShown).map(item => item.dataset.notifKey));
+        const anyCardVisible = visibleKeys.size > 0;
         document.querySelectorAll('#notifList .notif-item').forEach(item => {
-            let show;
-            if (cat === 'all') show = true;
-            else if (cat === 'unread') show = item.classList.contains('unread');
-            else show = item.dataset.cat === cat;
+            const show = visibleKeys.has(item.dataset.notifKey);
             item.style.display = show ? '' : 'none';
-            if (show) anyCardVisible = true;
         });
         document.querySelectorAll('#notifList .notif-group-label').forEach(label => {
             let anyVisible = false;
@@ -707,6 +765,12 @@
             }
             label.style.display = anyVisible ? '' : 'none';
         });
+
+        _anEnsureLoadMore();
+        if (_anLoadMoreButton) {
+            _anLoadMoreButton.hidden = matches.length <= _anLazyShown;
+            _anLoadMoreButton.textContent = 'Load more notifications (' + Math.max(0, matches.length - _anLazyShown) + ' remaining)';
+        }
 
         const filterEmpty = document.getElementById('notifFilterEmptyState');
         const hasAnyCardAtAll = !!document.querySelector('#notifList .notif-item');
@@ -721,12 +785,9 @@
     }
 
     function markAllRead() {
-        document.querySelectorAll('#notifList .notif-item.unread').forEach(item => _anApplyReadState(item, true));
-        _updateBadges(0);
-        _updateChipCounts();
-        _anReapplyFilter();
-        _notifPost('notifications/api/notif-mark-all-read.php');
-        showToast('All notifications marked as read.');
+        const keys = _anCards().filter(card => card.classList.contains('unread')).map(card => card.dataset.notifKey);
+        if (!keys.length) { showToast('You\u2019re all caught up.'); return; }
+        _anSetRead(keys, true).then(ok => { if (ok) showToast('All notifications marked as read.'); });
     }
 
     /* ▼ NOTIF-SELECT-BEGIN ───────────────────────────────────────────────────
@@ -764,9 +825,15 @@
         body.set('csrf_token', getCsrfToken());
         keys.forEach(k => body.append('keys[]', k));
         _anBusy++;
-        return fetch('notifications/api/notif-bulk.php', { method: 'POST', body: body, credentials: 'same-origin' })
+        return _anFetchWithTimeout('notifications/api/notif-bulk.php', { method: 'POST', body: body, credentials: 'same-origin' })
             .then(r => r.json().catch(() => ({})).then(j => {
-                if (!r.ok || j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                if (!r.ok) {
+                    const error = new Error(j.message || j.error || 'Request failed');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                _notifConnectionIssue = '';
                 return j;
             }))
             .finally(() => { _anBusy--; });
@@ -795,8 +862,12 @@
         _anReapplyFilter();
         return _anBulk(read ? 'mark_read' : 'mark_unread', cards.map(c => c.dataset.notifKey))
             .then(() => true)
-            .catch(() => {
-                showToast('Could not update notifications. Please try again.');
+            .catch(error => {
+                cards.forEach(c => _anApplyReadState(c, !read));
+                _updateBadges(_getUnreadCount());
+                _updateChipCounts();
+                _anReapplyFilter();
+                _anReportNotificationIssue(error);
                 _notifPoll();
                 return false;
             });
@@ -816,8 +887,15 @@
                 showToast(gone.size === 1 ? 'Notification deleted.' : _anPlural(gone.size, 'notification') + ' deleted.');
                 return true;
             })
-            .catch(() => {
-                showToast('Could not delete. Please try again.');
+            .catch(error => {
+                doomed.forEach(card => {
+                    if (card._notifRemoveTimer) clearTimeout(card._notifRemoveTimer);
+                    card._notifRemoveTimer = null;
+                    card.classList.remove('notif-removing');
+                });
+                _anReapplyFilter();
+                _updateChipCounts();
+                _anReportNotificationIssue(error);
                 _notifPoll();
                 return false;
             });
@@ -907,7 +985,7 @@
             const lbl = document.getElementById('notifSelectLbl');
             if (lbl) lbl.textContent = _anSelectMode ? 'Done' : 'Select';
             const ic = selectBtn.querySelector('.material-symbols-outlined');
-            if (ic) ic.textContent = _anSelectMode ? 'close' : 'checklist';
+            if (ic) ic.textContent = _anSelectMode ? 'close' : 'select_all';
         }
         const delAll = document.getElementById('notifDeleteAllBtn');
         if (delAll) {
@@ -1013,7 +1091,8 @@
        badges; never disturbs a card the admin has expanded. ── */
     function _buildNotifCardEl(n) {
         const wrap = document.createElement('div');
-        wrap.className = 'notif-item notif-card notif-fresh' + (n.urgent ? ' notif-urgent' : '') + (n.is_read ? '' : ' unread');
+        const unread = _anIsUnread(n);
+        wrap.className = 'notif-item notif-card notif-fresh' + (n.urgent ? ' notif-urgent' : '') + (unread ? ' unread' : '');
         wrap.dataset.cat = n.cat;
         wrap.dataset.notifKey = n.key;
         wrap.dataset.notifSig = n.sig || '';
@@ -1042,7 +1121,7 @@
             '<div class="notif-card-detail"><div class="ps-detail-grid">' + detailRows + '</div>' +
             '<div class="notif-card-actions">' +
             '<button type="button" class="ps-btn ps-btn--primary ps-btn--sm" data-notif-goto><span class="material-symbols-outlined">visibility</span>' + _esc(n.view_label) + '</button>' +
-            '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-toggle-read-btn" data-notif-toggle-read><span class="material-symbols-outlined">' + (n.is_read ? 'mark_email_unread' : 'drafts') + '</span><span data-notif-toggle-label>' + (n.is_read ? 'Mark as unread' : 'Mark as read') + '</span></button>' +
+            '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-toggle-read-btn" data-notif-toggle-read><span class="material-symbols-outlined">' + (unread ? 'drafts' : 'mark_email_unread') + '</span><span data-notif-toggle-label>' + (unread ? 'Mark as read' : 'Mark as unread') + '</span></button>' +
             '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-delete-btn" data-notif-delete title="Delete notification"><span class="material-symbols-outlined">delete</span>Delete</button>' +
             '</div></div>';
         return wrap;
@@ -1057,11 +1136,22 @@
     function _notifPoll() {
         // Don't reshuffle the list under the admin's hands: pause while a bulk
         // action is in flight or a delete confirmation is open.
-        if (_anBusy > 0 || _anPending) return;
-        fetch('notifications/api/notif-list.php')
-            .then(r => r.ok ? r.json() : null)
+        if (_anBusy > 0 || _anPending || _notifPolling) return;
+        _notifPolling = true;
+        _anFetchWithTimeout('notifications/api/notif-list.php', { cache: 'no-store', credentials: 'same-origin' })
+            .then(r => r.json().catch(() => null).then(data => {
+                if (!r.ok) {
+                    const error = new Error('Notification request failed.');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (!data || data.status !== 'success' || !Array.isArray(data.notifications)) {
+                    throw new Error('Notification response was invalid.');
+                }
+                return data;
+            }))
             .then(data => {
-                if (!data || data.status !== 'success') return;
+                _notifConnectionIssue = '';
                 const list = document.getElementById('notifList');
                 if (!list) return;
 
@@ -1091,6 +1181,7 @@
 
                 // Add cards for genuinely new notifications, newest group-appropriate spot.
                 const existingKeys = new Set(Array.from(list.querySelectorAll('.notif-item[data-notif-key]')).map(c => c.dataset.notifKey));
+                const newNotifications = data.notifications.filter(n => !existingKeys.has(n.key));
                 data.notifications.forEach(n => {
                     if (existingKeys.has(n.key)) return;
                     addedAny = true;
@@ -1106,6 +1197,12 @@
                         div.insertAdjacentElement('afterend', el);
                     }
                 });
+                data.notifications.forEach(n => {
+                    const card = list.querySelector('.notif-item[data-notif-key="' + n.key + '"]');
+                    if (!card || card.classList.contains('notif-removing')) return;
+                    const unread = _anIsUnread(n);
+                    if (card.classList.contains('unread') !== unread) _anApplyReadState(card, !unread);
+                });
                 _syncFilterChips(data.notifications);
                 if (addedAny) {
                     const empty = document.getElementById('notifEmptyState');
@@ -1116,13 +1213,16 @@
                 filterNotifs(activeFilter ? activeFilter.dataset.notifFilter : 'all', true);
 
                 _updateBadges(data.unread_count);
+                _anQueueNotificationToasts(newNotifications);
             })
-            .catch(() => { /* silent — polling shouldn't be noisy on network hiccups */ });
+            .catch(error => _anReportNotificationIssue(error))
+            .finally(() => { _notifPolling = false; });
     }
 
     function _deleteCardSilent(card) {
         card.classList.add('notif-removing');
-        setTimeout(() => {
+        card._notifRemoveTimer = setTimeout(() => {
+            card._notifRemoveTimer = null;
             const group = card.previousElementSibling && card.previousElementSibling.classList.contains('notif-group-label')
                 ? card.previousElementSibling : null;
             card.remove();
@@ -1131,6 +1231,7 @@
                 if (!next || !next.classList.contains('notif-item')) group.remove();
             }
             if (!document.querySelector('#notifList .notif-item')) _showEmptyState();
+            _anReapplyFilter();
             _updateChipCounts();
         }, 220);
     }
@@ -1393,9 +1494,14 @@
              stock status                 - the Stock column pill  ("in stock", "low stock", "no stock", "out of stock")
              stock number                 - the quantity            (0, 5, or <3  <=2  >5  >=10  =4)
            so "low stock", "for repair", "projector good" or "cables no stock" all narrow the list.
-           Stock status follows the pill in the Stock column: 0 = No stock, 1-2 = Low stock, 3+ = In stock
+           Stock status follows the pill in the Stock column: 0 = No stock, 1 up to the Low-stock warning = Low stock, above it = In stock
            (same rule as admin-equipment-screen.php / admin-equipment-fragment.php). */
-        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= 2 ? 'low stock' : 'in stock'); }
+        function lowStockLimit() {   /* Settings → Arbitration → Low-stock warning, put on the table by the server */
+            const t = document.getElementById('inv-list-table');
+            const n = t ? parseInt(t.dataset.lowStock, 10) : NaN;
+            return isNaN(n) ? 2 : n;
+        }
+        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= lowStockLimit() ? 'low stock' : 'in stock'); }
 
         const STATUS_PHRASES = [
             ['out of stock', 'no stock'], ['out-of-stock', 'no stock'],
@@ -2821,6 +2927,15 @@
         return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ADM_TZ });
     }
 
+    function overdueDuration(seconds) {
+        var minutes = Math.max(1, Math.floor(Math.max(0, Number(seconds) || 0) / 60));
+        if (minutes < 60) return minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ' + (hours === 1 ? 'hour' : 'hours');
+        var days = Math.floor(hours / 24);
+        return days + ' ' + (days === 1 ? 'day' : 'days');
+    }
+
     /* "Oct 7, 2026, 3:00 PM" */
     function admLongDate(ts) {
         return new Date(ts * 1000).toLocaleString('en-US', {
@@ -4190,7 +4305,10 @@
 
     /* ── Notification filter chips ───────────────────────────── */
     document.querySelectorAll('.notif-filter-chips .rq-filter-chip').forEach(btn => {
-        btn.addEventListener('click', function () { filterNotifs(this.dataset.notifFilter); });
+        btn.addEventListener('click', function () {
+            filterNotifs(this.dataset.notifFilter);
+            if (this.dataset.notifFilter === 'unread') _notifPoll();
+        });
     });
 
 
@@ -4377,9 +4495,18 @@
             removeFlag: 'eqm-remove-image-flag'
         });
         initNotifCards();
+        _anEnsureLoadMore();
+        filterNotifs('all', true);
         // Poll for new notifications (new requests, overdue items, room
         // issues, stock drops) every 25s without a full page reload.
-        setInterval(_notifPoll, 25000);
+        setInterval(() => { if (!document.hidden) _notifPoll(); }, 25000);
+        window.addEventListener('offline', () => _anReportNotificationIssue(null, true));
+        window.addEventListener('online', () => {
+            _notifConnectionIssue = '';
+            showToast('Connection restored. Notifications are syncing.', 'success');
+            _notifPoll();
+        });
+        if (!navigator.onLine) _anReportNotificationIssue(null, true);
         // A Notification Preferences switch was flipped (Settings): pull the feed right away so
         // the bell, its badge and the cards match what the server will now send.
         document.addEventListener('pupsync:notif-prefs-changed', function () { _notifPoll(); });
@@ -4627,7 +4754,7 @@
             return {
                 id: directId || d.id, status: d.status, condition: d.condition, borrower: d.borrower, idNumber: d.idNumber,
                 reqType: d.reqType, equipment: d.equipment, instructor: d.instructor,
-                submittedAs: d.submittedAs, studentName: d.studentName,
+                submittedAs: d.submittedAs, studentName: d.studentName, studentCourse: d.studentCourse,
                 pickupName: d.pickupName,
                 room: d.room, submitted: d.submitted, dateNeeded: d.dateNeeded,
                 returnDate: d.returnDate, returnDateDisplay: d.returnDateDisplay,
@@ -4683,6 +4810,10 @@
             const studentRequest = ctx.submittedAs === 'student' && ctx.studentName;
             document.getElementById('detail-requester').textContent = studentRequest ? ctx.studentName : (ctx.borrower || '—');
             document.getElementById('detail-req-type').textContent = studentRequest ? 'Student (faculty-authorized)' : (ctx.reqType || 'Faculty');
+            const studentCourseItem = document.getElementById('detail-student-course-item');
+            const studentCourse = document.getElementById('detail-student-course');
+            if (studentCourseItem) studentCourseItem.hidden = !studentRequest || !ctx.studentCourse;
+            if (studentCourse) studentCourse.textContent = studentRequest ? (ctx.studentCourse || '—') : '—';
             const authorizerItem = document.getElementById('detail-authorizer-item');
             const authorizer = document.getElementById('detail-authorizer');
             if (authorizerItem) authorizerItem.hidden = !studentRequest;
@@ -5839,10 +5970,10 @@ function psSelectFmt(btn) {
         currentId = d.id;
 
         // ── header: status + when it was submitted ─────────────────────
-        var days = Math.max(1, Number(d.daysOverdue) || 0);
+        var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
         var labels = {
             scheduled: 'Scheduled', returned: 'Returned',
-            overdue: 'Overdue by ' + days + ' day' + (days === 1 ? '' : 's'),
+            overdue: 'Overdue by ' + overdueBy,
             due: 'Due today', pickup: 'Ready for pickup', waiting: 'Pending review', ok: 'Active'
         };
         var classes = {
@@ -5903,6 +6034,7 @@ function psSelectFmt(btn) {
         //    (The old "Instructor" field is dropped: new requests always store the faculty's own name in it.) ──
         var student = d.submittedAs === 'student' && has(d.studentName);
         txt('ps-ld-who', student ? d.studentName : d.borrower);
+        opt('ps-ld-course-row', 'ps-ld-course', student ? d.studentCourse : '');
         opt('ps-ld-auth-row', 'ps-ld-auth', student ? d.borrower : '');
         opt('ps-ld-pickup-row', 'ps-ld-pickup', student ? '' : d.pickupName);
 
@@ -7324,8 +7456,8 @@ function psSelectFmt(btn) {
         function loanRow(id) {
             return table.querySelector('tr.eq-loan-row[data-id="' + id + '"]');
         }
-        function toast(msg, type) {
-            if (typeof window.showToast === 'function') window.showToast(msg, type);
+        function toast(msg, type, ms) {
+            if (typeof window.showToast === 'function') window.showToast(msg, type, ms);
         }
         /* POST as an AJAX call. Always resolves to { ok, data } (data is {} if the reply was not JSON);
            rejects on a network error or after 25 s so a button can never stay stuck on a spinner. */
@@ -7401,16 +7533,25 @@ function psSelectFmt(btn) {
             bumpTab(prev === 'overdue' ? 'overdue' : (prev === 'pickup' ? 'pickup' : 'active'), -1);
         }
 
-        /* Notice button states. A faculty member can be noticed once per day, so after a notice every
-           overdue row of that faculty shows "Sent today" (disabled) until midnight. */
-        var NOTICE_LOCK_TIP = 'A notice was already sent to this faculty today. You can send another one tomorrow.';
+        /* A faculty member can be noticed once per day; keep locked buttons clickable to explain why. */
+        var NOTICE_LOCK_TIP = 'This faculty member has already been notified today. Please try again tomorrow.';
+        table.addEventListener('click', function (event) {
+            var target = event.target;
+            var btn = target && target.closest ? target.closest('[data-notice-btn][data-notice-locked="1"]') : null;
+            if (!btn || !table.contains(btn)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            toast(NOTICE_LOCK_TIP, 'warning', 3000);
+        }, true);
         function noticeIcon(name) {
             return '<span class="material-symbols-outlined" style="font-size:14px;">' + name + '</span> ';
         }
         function lockNoticeBtn(btn, unlockTs) {
             if (!btn) return;
             btn.removeAttribute('aria-busy');
-            btn.disabled = true;
+            btn.disabled = false;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.dataset.noticeLocked = '1';
             btn.dataset.unlockTs = String(unlockTs || 0);
             btn.classList.remove('ps-btn--outline');
             btn.classList.add('ps-btn--ghost');
@@ -7421,7 +7562,9 @@ function psSelectFmt(btn) {
             var tr = btn.closest('tr.eq-loan-row');
             var n = tr ? (parseInt(tr.dataset.noticeCount || '0', 10) || 0) : 0;
             delete btn.dataset.unlockTs;
+            delete btn.dataset.noticeLocked;
             btn.removeAttribute('aria-busy');
+            btn.removeAttribute('aria-disabled');
             btn.disabled = false;
             btn.classList.toggle('ps-btn--ghost', n > 0);
             btn.classList.toggle('ps-btn--outline', n === 0);
@@ -7448,18 +7591,6 @@ function psSelectFmt(btn) {
             if (tr) {
                 tr.dataset.noticeCount = String(d.notice_count || 1);
                 tr.dataset.noticeLast = d.last_label || '';
-                var c4 = tr.querySelector('td[data-col="col4"]');
-                if (c4) {
-                    var line = c4.querySelector('.eq-cell-sub[title^="Notice sent"]');
-                    if (!line) {
-                        line = document.createElement('div');
-                        line.className = 'eq-cell-sub';
-                        line.style.cssText = 'color:#059669;font-weight:500;display:flex;align-items:center;gap:3px;margin-top:2px;';
-                        c4.appendChild(line);
-                    }
-                    line.title = 'Notice sent: ' + (d.last_label || '');
-                    line.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px;">mark_email_read</span> Notice sent (just now)';
-                }
             }
             lockFacultyNotices(d.faculty_id, d.unlock_ts);
         }
@@ -7599,9 +7730,6 @@ function psSelectFmt(btn) {
                 setReturnSummary(3, d.dueLabel);
                 if (returnCondition) returnCondition.selectedIndex = 0;
                 if (returnNotes) returnNotes.value = '';
-                /* clear any leftover bundle warning from a previous submission */
-                var prevBanner = document.getElementById('manual-return-bundle-banner');
-                if (prevBanner) prevBanner.style.display = 'none';
             });
 
             var returnBusy = false;
@@ -7625,49 +7753,14 @@ function psSelectFmt(btn) {
                 postAjax('equipment-booking/api/manual-return.php', new FormData(returnForm))
                     .then(function (res) {
                         if (res.ok && res.data.status === 'success') {
-                            var remaining = (res.data.bundle_remaining || 0);
-                            if (remaining > 0) {
-                                /* Bundle: keep the modal open and show a warning banner */
-                                var bannerEl = document.getElementById('manual-return-bundle-banner');
-                                if (!bannerEl) {
-                                    bannerEl = document.createElement('div');
-                                    bannerEl.id = 'manual-return-bundle-banner';
-                                    bannerEl.style.cssText = 'margin:0 0 .75rem;padding:.7rem .9rem;border-radius:8px;background:#fff3cd;border:1px solid #ffc107;color:#856404;font-size:12.5px;display:flex;align-items:flex-start;gap:.5rem;';
-                                    var icon = document.createElement('span');
-                                    icon.className = 'material-symbols-outlined';
-                                    icon.style.cssText = 'font-size:16px;line-height:1.4;flex-shrink:0;';
-                                    icon.textContent = 'warning';
-                                    bannerEl.appendChild(icon);
-                                    var txt = document.createElement('span');
-                                    txt.id = 'manual-return-bundle-banner-text';
-                                    bannerEl.appendChild(txt);
-                                    var body = returnModal ? returnModal.querySelector('.ps-modal-body') : null;
-                                    if (body) body.insertBefore(bannerEl, body.firstChild);
-                                }
-                                var txtEl = document.getElementById('manual-return-bundle-banner-text');
-                                if (txtEl) {
-                                    txtEl.textContent = 'This item is part of a bundle. ' + remaining + ' other item' + (remaining === 1 ? '' : 's') + ' in this bundle ' + (remaining === 1 ? 'is' : 'are') + ' still on loan \u2014 return ' + (remaining === 1 ? 'it' : 'them') + ' separately.';
-                                }
-                                bannerEl.style.display = 'flex';
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            } else {
-                                /* Single item or last item in bundle: close modal as before */
-                                var bannerEl2 = document.getElementById('manual-return-bundle-banner');
-                                if (bannerEl2) bannerEl2.style.display = 'none';
-                                if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                /* the returned units are back in stock: refresh the Catalog numbers too */
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            }
+                            if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
+                            toast('Manual return recorded.');
+                            var row = loanRow(id);
+                            if (row) markRowReturned(row, res.data);
+                            if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
+                            afterLoanChange();
+                            /* the returned units are back in stock: refresh the Catalog numbers too */
+                            if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
                         } else {
                             toast(res.data.message || 'Could not record the return. Please try again.');
                         }
@@ -7703,13 +7796,13 @@ function psSelectFmt(btn) {
                 var tr = trigger.closest('tr.eq-loan-row');
                 if (!tr) return;
                 var d = tr.dataset;
-                var days = Math.max(1, parseInt(d.daysOverdue || '0', 10) || 1);
+                var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
                 var due = d.dueLabel || d.returnDateDisplay || 'the due date';
                 if (noticeId) noticeId.value = d.id || '';
                 setNoticeSummary(0, d.borrower);
                 setNoticeSummary(1, d.idNumber);
                 setNoticeSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setNoticeSummary(3, days + ' day' + (days === 1 ? '' : 's'));
+                setNoticeSummary(3, overdueBy);
 
                 // Show "notice already sent" warning banner inside the modal
                 var histAlert = document.getElementById('overdue-notice-history-alert');
@@ -7732,7 +7825,7 @@ function psSelectFmt(btn) {
                     noticePreview.textContent = 'Dear ' + (d.borrower || 'Borrower') + ',\n\n'
                         + 'This is an official overdue-return notice from PUPSync Admin. '
                         + (d.equipment || 'The borrowed equipment') + ' was due on ' + due + ' and is now '
-                        + days + ' day' + (days === 1 ? '' : 's') + ' overdue.\n\n'
+                        + 'overdue by ' + overdueBy + '.\n\n'
                         + 'Please return this equipment to the Admin Office immediately. '
                         + 'Your borrowing access remains blocked until the return is recorded.\n\n'
                         + 'PUPSync Admin';
@@ -7763,7 +7856,7 @@ function psSelectFmt(btn) {
                         } else if (d.code === 'already_sent_today') {
                             /* once per faculty per day: another admin (or an earlier click) already noticed them */
                             if (typeof psCloseModal === 'function') psCloseModal('ps-notice-modal');
-                            toast(d.message || NOTICE_LOCK_TIP, 'warning');
+                            toast(NOTICE_LOCK_TIP, 'warning', 3000);
                             lockFacultyNotices(d.faculty_id, d.unlock_ts);
                         } else {
                             toast(d.message || 'Could not send the overdue notice. Please try again.');

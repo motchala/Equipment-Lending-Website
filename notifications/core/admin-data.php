@@ -460,11 +460,8 @@ if (!function_exists('notif_build_list')) {
         }
 
         // ── Low / out of stock inventory ────────────────────────────────
-        $threshold = 2;
-        $cfg = $conn->query("SELECT config_value FROM tbl_arbitration_config WHERE config_key='low_stock_threshold' LIMIT 1");
-        if ($cfg && $row = $cfg->fetch_assoc()) {
-            $threshold = max(0, (int)$row['config_value']);
-        }
+        require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+        $threshold = max(0, (int)ArbitrationConfig::get($conn, 'low_stock_threshold'));   // Settings → Arbitration → Low-stock warning
         $res = $conn->query(
             "SELECT item_id, item_name, category, quantity FROM tbl_inventory
               WHERE is_archived = 0 AND quantity <= " . (int)$threshold . "

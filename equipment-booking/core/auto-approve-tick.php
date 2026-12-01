@@ -12,7 +12,8 @@ declare(strict_types=1);
  * borrowing rules and made the outcome depend on whose page happened to poll first. Now (see
  * request-decision.php for the full rules):
  *
- *   - a same-day request waits in a 10-minute approval buffer (an admin may decide it meanwhile),
+ *   - a same-day FACULTY request waits in a 10-minute approval buffer (an admin may decide it meanwhile);
+ *     student requests always wait for an admin and are declined only after their requested end time,
  *     then the system approves or declines it (see request-buffer.php);
  *   - a later-date request waits for an admin and, if nobody decides, is DECLINED at
  *     12:01 AM on its borrow date.

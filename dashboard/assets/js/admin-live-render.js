@@ -104,12 +104,12 @@
     }
 
     /* ── return-body (Approved + Overdue items awaiting return) ─────────── */
-    function renderReturnBody(rows, today) {
+    function renderReturnBody(rows) {
         if (!rows.length) return buildEmptyRow(8, 'No items awaiting return confirmation.', 'return');
 
         return rows.map(r => {
-            const overdue = isPast(r.return_date, today);
-            const actualStatus = overdue ? 'Overdue' : 'Approved';
+            const actualStatus = r.status === 'Overdue' ? 'Overdue' : 'Approved';
+            const overdue = actualStatus === 'Overdue';
             const dueDateStyle = overdue ? 'color:var(--danger);font-weight:600;' : '';
             const overdueLabel = overdue ? '<br><small style="font-size:0.68rem;">(Overdue)</small>' : '';
             const pillClass = overdue ? 'pill-overdue' : 'pill-approved';
@@ -266,7 +266,7 @@
         const declinedList = document.getElementById('declined-list');
 
         if (waitingBody) waitingBody.innerHTML = renderWaitingBody(data.waiting, today);
-        if (returnBody) returnBody.innerHTML = renderReturnBody(data.approved, today);
+        if (returnBody) returnBody.innerHTML = renderReturnBody(data.approved);
         if (approvedList) approvedList.innerHTML = renderApprovedList(data.approved, today);
         if (declinedList) declinedList.innerHTML = renderDeclinedList(data.declined);
 

@@ -78,10 +78,16 @@
     }
     function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
-    /* Dates are built from LOCAL parts — toISOString() is UTC and gives "yesterday" in the Philippines
-       between midnight and 8 AM, which the server then rejects as a past date. */
+    // Manila's fixed UTC+08 clock; the date object is only a local calendar anchor.
+    function manilaNow() {
+        var shifted = new Date(Date.now() + 8 * 60 * 60 * 1000);
+        return {
+            date: new Date(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate(), 12),
+            minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes()
+        };
+    }
     function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-    function todayStr() { return ymd(new Date()); }
+    function todayStr() { return ymd(manilaNow().date); }
     function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
     function parseYmd(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
     function niceDate(s) {
@@ -94,7 +100,7 @@
         return ((h % 12) || 12) + ':' + pad(mm) + ' ' + (h >= 12 ? 'PM' : 'AM');
     }
     function hhmmToMin(t) { var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
-    function nowMin() { var n = new Date(); return n.getHours() * 60 + n.getMinutes(); }
+    function nowMin() { return manilaNow().minutes; }
     function icon(name) { return '<span class="material-symbols-outlined" aria-hidden="true">' + name + '</span>'; }
     function toInt(v, d) { var n = parseInt(v, 10); return isNaN(n) ? (d || 0) : n; }
     function isSunday(dateStr) { return parseYmd(dateStr).getDay() === 0; }
@@ -128,7 +134,7 @@
         }).catch(function () { /* keep the defaults */ });
     }
     /* Latest date a room can be reserved (Settings → Arbitration → Book ahead) */
-    function roomMaxDate() { var d = new Date(); d.setDate(d.getDate() + ROOM_ADVANCE_DAYS); return ymd(d); }
+    function roomMaxDate() { return ymd(addDays(manilaNow().date, ROOM_ADVANCE_DAYS)); }
     function roomAdvanceMsg() {
         var w = Math.round(ROOM_ADVANCE_DAYS / 7);
         return 'Rooms can only be reserved up to ' + w + (w === 1 ? ' week' : ' weeks') + ' ahead.';
@@ -136,7 +142,7 @@
     function borrowDates() {
         var dates = [];
         for (var offset = 0; offset <= BORROW_ADVANCE_DAYS; offset++) {
-            var date = ymd(addDays(new Date(), offset));
+            var date = ymd(addDays(manilaNow().date, offset));
             if (offset > 0 && isSunday(date)) continue;
             var available = offset !== 0 || (!isSunday(date) && nowMin() <= BORROW_LAST_START_MIN);
             dates.push({
@@ -911,6 +917,7 @@
                 faculty_id: v.faculty_id,
                 faculty_name: v.faculty_name,
                 student_name: v.student_name,
+                student_course: v.student_course,
                 equipment_name: cur.name,
                 quantity: cur.qty,
                 room_id: roomId,
@@ -1432,7 +1439,7 @@
 
         $('reserveDate').value = s.date;
         resSetPressed('reserveDateChips', function (c) {
-            return c.getAttribute('data-day') != null && s.date === ymd(addDays(new Date(), +c.getAttribute('data-day')));
+            return c.getAttribute('data-day') != null && s.date === ymd(addDays(manilaNow().date, +c.getAttribute('data-day')));
         });
         resSetPressed('reservePurposeChips', function (c) {
             var v = c.getAttribute('data-v');
@@ -1452,7 +1459,7 @@
         var note = '';
         if (t.id === 'reserveDate') {
             if (!t.value) return;
-            var firstOpen = ymd(nextOpenDay(new Date())), maxDate = roomMaxDate();
+            var firstOpen = ymd(nextOpenDay(manilaNow().date)), maxDate = roomMaxDate();
             var picked = t.value < firstOpen ? firstOpen : t.value;
             var tooFar = picked > maxDate;
             if (tooFar) picked = maxDate;
@@ -1494,7 +1501,7 @@
         st.fac.room = hit.room;
         var r = hit.room;
         /* Smart defaults (same as the faculty form): next half-hour today, or 8 AM on the next open day */
-        var nowD = new Date(), nowM = nowD.getHours() * 60 + nowD.getMinutes();
+        var now = manilaNow(), nowD = now.date, nowM = now.minutes;
         resState = { date: ymd(nowD), start: 0, end: 0, custom: false, other: false, purpose: '' };
         if (isClosedDay(nowD) || nowM >= ROOM_END_MIN - 60) {
             resState.date = ymd(nextOpenDay(addDays(nowD, 1)));
@@ -2192,7 +2199,7 @@
                     renderReserve(toInt(n.roomId));
                     var rs = snap.res;
                     if (nav.screen === 'reserve' && resState && rs && typeof rs.end === 'number' &&
-                        rs.date >= ymd(nextOpenDay(new Date())) && rs.date <= roomMaxDate() && !isClosedDay(parseYmd(rs.date))) {
+                        rs.date >= ymd(nextOpenDay(manilaNow().date)) && rs.date <= roomMaxDate() && !isClosedDay(parseYmd(rs.date))) {
                         resState.date = rs.date;
                         resState.start = typeof rs.start === 'number' ? rs.start : resState.start;
                         resState.end = rs.end;
@@ -2307,7 +2314,7 @@
             case 'res-day':
                 if (!resState) return;
                 hideAlert('flowError');
-                resState.date = ymd(addDays(new Date(), toInt(t.getAttribute('data-day'))));
+                resState.date = ymd(addDays(manilaNow().date, toInt(t.getAttribute('data-day'))));
                 return resSync();
             case 'res-gear':
                 if (!resState) return;
