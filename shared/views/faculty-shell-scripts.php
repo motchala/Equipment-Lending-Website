@@ -7,6 +7,7 @@
         window.NOTIF_PREFS = <?php echo json_encode(notif_prefs_get($conn, 'faculty', (string)$_SESSION['faculty_id']), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP); ?>;
         window.USER_SLUG = '<?php echo $user_slug; ?>';
         window.OVERDUE_COUNT = <?php echo (int)$stat_overdue; ?>;
+        window.OVERDUE_BLOCK_ENABLED = <?php echo $overdue_block_enabled ? 'true' : 'false'; ?>;
         window.SERVER_BASE_URL = '<?php
                                     $scheme = (!empty($_SERVER["HTTPS"]) && $_SERVER["HTTPS"] !== "off") ? "https" : "http";
 

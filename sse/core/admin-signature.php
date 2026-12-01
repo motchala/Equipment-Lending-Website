@@ -58,8 +58,11 @@ if (!function_exists('ps_admin_live_parts')) {
         if (in_array('requests', $want, true)) {
             $out['requests'] = md5(ps_admin_fingerprint(
                 $conn, 'tbl_requests', 'id',
-                ['status', 'borrow_date', 'borrow_time', 'return_date', 'return_time', 'returned_at',
-                 'claimed_at', 'extension_count', 'borrow_qty', 'reason', 'buffer_until', 'arbitration_rule', 'document_path']
+                ['faculty_name', 'faculty_id', 'equipment_name', 'instructor', 'room',
+                 'status', 'borrow_date', 'borrow_time', 'return_date', 'return_time', 'returned_at', 'request_date',
+                 'return_token', 'claimed_at', 'extension_count', 'original_return_date', 'original_return_time',
+                 'borrow_qty', 'reason', 'buffer_until', 'arbitration_rule', 'document_path', 'submitted_as',
+                 'submitted_by_name', 'submitted_by_course', 'batch_id', 'item_condition']
             ));
         }
 

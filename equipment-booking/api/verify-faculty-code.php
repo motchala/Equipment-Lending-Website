@@ -53,7 +53,9 @@ if (!student_course_valid($student_course)) {
     exit();
 }
 
-// ── Block if faculty has any overdue item ─────────────────────────────────
+// ── Block only when the Arbitration overdue rule is enabled ────────────────
+require_once __DIR__ . '/../core/booking-schedule.php';
+BookingSchedule::loadRules($conn);
 $overdue_chk = $conn->prepare(
     "SELECT id FROM tbl_requests
       WHERE faculty_id = ? AND status = 'Overdue'
@@ -62,7 +64,7 @@ $overdue_chk = $conn->prepare(
 $overdue_chk->bind_param('s', $row['faculty_id']);
 $overdue_chk->execute();
 $overdue_chk->store_result();
-$has_overdue = $overdue_chk->num_rows > 0;
+$has_overdue = BookingSchedule::overdueBlock() && $overdue_chk->num_rows > 0;
 $overdue_chk->close();
 
 if ($has_overdue) {

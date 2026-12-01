@@ -25,14 +25,15 @@ $stat_declined = $faculty_request_stats['declined'];
 $stat_overdue  = $faculty_request_stats['overdue'];
 
 // ── Stats ──────────────────────────────────────────────────────────────────
-$has_overdue_block = $stat_overdue > 0;
+$overdue_block_enabled = BookingSchedule::overdueBlock();
+$has_overdue_block = $stat_overdue > 0 && $overdue_block_enabled;
 
 // The "Borrowing Blocked" notice shows as a toast once per login session —
 // not on every page load/refresh. It reappears after logout+login, or once
 // the PHP session itself has expired (e.g. from being away too long).
 $show_overdue_toast = $has_overdue_block && empty($_SESSION['overdue_toast_shown']);
 // Notification Preferences: a faculty who turned off Overdue notices (or everything)
-// gets no pop-up. Borrowing is still blocked while the item is out -- only the toast goes.
+// gets no pop-up. The arbitration toggle separately controls whether borrowing is blocked.
 require_once __DIR__ . '/../../notifications/core/preferences.php';
 if ($show_overdue_toast && !notif_family_enabled($conn, 'faculty', (string)$_SESSION['faculty_id'], 'overdue')) {
     $show_overdue_toast = false;

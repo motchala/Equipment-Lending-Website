@@ -27,8 +27,8 @@
  *                      no longer repeats them as cards (see "Next steps" below).
  *   Next steps         fact_eq_todo(): the short list at the top of the screen, built from the rules
  *                      above (overdue, due today, ready to collect, waiting for a decision).
- *   Overdue            blocks new BORROW requests (arbitration "overdue borrower" rule),
- *                      never room reservations.
+ *   Overdue            blocks new equipment BORROW requests only while the Arbitration
+ *                      overdue-block rule is enabled; never blocks room reservations.
  *   Cancel             offered on any request that has not been collected yet: Pending (any time), Approved
  *                      same-day bookings (any time until collected) and Approved later-date bookings (until
  *                      the cancellation cutoff before the start). The first row of a bundle offers "Cancel all".
@@ -649,8 +649,8 @@ function fact_eq_action_slots(array $it, string $kind, string $status): array
 
 /**
  * The line under the "Equipment" title: how many requests there are, or, when something is
- * overdue, why new borrowing is blocked (same rule and wording as the "Borrowing Blocked"
- * notice on the other screens). Always one line, always in the same place.
+ * overdue, why new borrowing is blocked if the Arbitration overdue-block rule is enabled.
+ * Always one line, always in the same place.
  *
  * @param array<string, mixed> $d result of fact_eq_load()
  */
@@ -659,9 +659,13 @@ function fact_eq_render_status(array $d): string
     $live     = is_array($d['live'] ?? null) ? count($d['live']) : 0;
     $upcoming = is_array($d['upcoming'] ?? null) ? count($d['upcoming']) : 0;
 
-    if (fact_eq_stats($d)['overdue'] > 0) {
+    $overdue = fact_eq_stats($d)['overdue'];
+    if ($overdue > 0 && BookingSchedule::overdueBlock()) {
         return '<span class="fact-sub-alert" title="Return your overdue equipment before you can borrow again.">'
             . fact_icon('block') . '<span>Borrowing blocked &middot; overdue item</span></span>';
+    }
+    if ($overdue > 0) {
+        return fact_h($overdue . ' overdue ' . ($overdue === 1 ? 'item' : 'items'));
     }
     if ($live + $upcoming === 0) {
         return 'Nothing borrowed right now';
