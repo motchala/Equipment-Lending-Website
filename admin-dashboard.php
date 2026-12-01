@@ -26,7 +26,7 @@ $notif_unread  = notif_count_unread($notifications);
 
 // Live count per category â€” drives which filter chips are worth
 // showing at all (no point offering a "Rooms" filter with 0 items).
-$notif_cat_counts = ['request' => 0, 'overdue' => 0, 'room' => 0, 'system' => 0];
+$notif_cat_counts = ['request' => 0, 'overdue' => 0, 'room' => 0];
 foreach ($notifications as $n) {
     if (isset($notif_cat_counts[$n['cat']])) $notif_cat_counts[$n['cat']]++;
 }

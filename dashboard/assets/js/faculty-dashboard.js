@@ -679,7 +679,7 @@
         week: 'Earlier this week',
         earlier: 'Earlier'
     };
-    const NOTIF_CAT_LABELS = { overdue: 'overdue', borrow: 'borrow', room: 'room', system: 'system' };
+    const NOTIF_CAT_LABELS = { overdue: 'overdue', borrow: 'borrow', room: 'room' };
 
     let notifCurrentPage = 1;
     /* Phones list notifications as one scrollable feed (no pager). Cards are drawn
@@ -707,6 +707,7 @@
     function nIcon(name) { return nEl('span', 'material-symbols-outlined', name); }
     function nFind(key) { return notifItems.find(n => n.key === key); }
     function nPlural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+    function notifIsUnread(n) { return n.is_read !== true && n.is_read !== 1 && n.is_read !== '1'; }
 
     /* Server escapes every dynamic value already; this is defence in depth —
        only text and <strong> survive, anything else is unwrapped. */
@@ -730,7 +731,7 @@
     function getMatchingNotifs(cat) {
         return notifItems.filter(n => {
             if (cat === 'all') return true;
-            if (cat === 'unread') return !n.is_read;
+            if (cat === 'unread') return notifIsUnread(n);
             return n.cat === cat;
         });
     }
@@ -800,7 +801,7 @@
     }
 
     function markAllRead() {
-        const keys = notifItems.filter(n => !n.is_read).map(n => n.key);
+        const keys = notifItems.filter(notifIsUnread).map(n => n.key);
         if (!keys.length) { showToast('You\u2019re all caught up.'); return; }
         setNotifsRead(keys, true).then(ok => { if (ok) showToast('All notifications marked as read.'); });
     }
@@ -809,7 +810,7 @@
     function toggleNotifExpand(key) {
         if (notifExpanded.has(key)) notifExpanded.delete(key); else notifExpanded.add(key);
         const n = nFind(key);
-        if (n && !n.is_read) { setNotifsRead([key], true); return; }   // re-renders
+        if (n && notifIsUnread(n)) { setNotifsRead([key], true); return; }   // re-renders
         renderNotifPage();
     }
 
@@ -893,7 +894,8 @@
     function buildNotifCard(n) {
         const expanded = notifExpanded.has(n.key) && !notifSelectMode;
         const selected = notifSelected.has(n.key);
-        const card = nEl('div', 'notif-card' + (n.is_read ? '' : ' unread') + (n.urgent ? ' notif-card-overdue' : '')
+        const unread = notifIsUnread(n);
+        const card = nEl('div', 'notif-card' + (unread ? ' unread' : '') + (n.urgent ? ' notif-card-overdue' : '')
             + (expanded ? ' is-expanded' : '') + (selected ? ' is-selected' : ''));
         card.dataset.key = n.key;
         card.dataset.cat = n.cat;
@@ -914,7 +916,7 @@
 
         const body = nEl('div', 'notif-card-body');
         const titleRow = nEl('div', 'fnotif-title-row');
-        if (!n.is_read) titleRow.appendChild(nEl('span', 'unread-dot'));
+        if (unread) titleRow.appendChild(nEl('span', 'unread-dot'));
         titleRow.appendChild(nEl('div', 'notif-card-title', n.title));
         body.appendChild(titleRow);
         const sub = nEl('div', 'notif-card-sub');
@@ -944,8 +946,8 @@
         const tr = nEl('button', 'btn-cancel-acc fnotif-act-btn');
         tr.type = 'button';
         tr.dataset.nact = 'toggle-read';
-        tr.appendChild(nIcon(n.is_read ? 'mark_email_unread' : 'drafts'));
-        tr.appendChild(document.createTextNode(n.is_read ? ' Mark as unread' : ' Mark as read'));
+        tr.appendChild(nIcon(unread ? 'drafts' : 'mark_email_unread'));
+        tr.appendChild(document.createTextNode(unread ? ' Mark as read' : ' Mark as unread'));
         acts.appendChild(tr);
         const del = nEl('button', 'btn-cancel-acc fnotif-act-btn fnotif-act-danger');
         del.type = 'button';
@@ -1022,7 +1024,7 @@
     /* Everything outside the list that depends on the data: badge, counts,
        pills, toolbar state, confirm strip, empty state. */
     function updateNotifChrome(matches) {
-        const unread = notifItems.filter(n => !n.is_read).length;
+        const unread = notifItems.filter(notifIsUnread).length;
 
         const uc = document.getElementById('unreadCount');
         if (uc) uc.textContent = unread + ' unread';
@@ -1063,7 +1065,7 @@
             const lbl = document.getElementById('notifSelectLbl');
             if (lbl) lbl.textContent = notifSelectMode ? 'Done' : 'Select';
             const ic = selectBtn.querySelector('.material-symbols-outlined');
-            if (ic) ic.textContent = notifSelectMode ? 'close' : 'checklist';
+            if (ic) ic.textContent = notifSelectMode ? 'close' : 'select_all';
         }
         const delAll = document.getElementById('notifDeleteAllBtn');
         if (delAll) {
@@ -1240,9 +1242,9 @@
         if (!n) return;
         if (act === 'expand') toggleNotifExpand(key);
         else if (act === 'delete') deleteNotifs([key]);
-        else if (act === 'toggle-read') setNotifsRead([key], !n.is_read);
+        else if (act === 'toggle-read') setNotifsRead([key], notifIsUnread(n));
         else if (act === 'view') {
-            if (!n.is_read) setNotifsRead([key], true);
+            if (notifIsUnread(n)) setNotifsRead([key], true);
             goToNotifLink(n);
         }
     }
