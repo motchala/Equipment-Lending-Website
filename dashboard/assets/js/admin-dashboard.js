@@ -96,6 +96,54 @@
         clearTimeout(toastTimer);
         toastTimer = setTimeout(hideToast, ms);
     }
+
+    let _notifToastQueue = [];
+    let _notifToastActive = false;
+    let _notifConnectionIssue = '';
+    let _notifPolling = false;
+
+    function _anQueueNotificationToasts(notifications) {
+        notifications.forEach(n => {
+            if (n && n.title) _notifToastQueue.push(String(n.title));
+        });
+        _anShowNextNotificationToast();
+    }
+
+    function _anShowNextNotificationToast() {
+        if (_notifToastActive || !_notifToastQueue.length) return;
+        _notifToastActive = true;
+        showToast('New notification: ' + _notifToastQueue.shift(), 'info', 4500);
+        setTimeout(() => {
+            _notifToastActive = false;
+            _anShowNextNotificationToast();
+        }, 4800);
+    }
+
+    function _anReportNotificationIssue(error, forcedOffline) {
+        const status = error && error.status;
+        const issue = forcedOffline || (!navigator.onLine)
+            ? 'offline'
+            : error && error.name === 'AbortError' ? 'timeout'
+                : status ? 'http-' + status : 'network';
+        if (_notifConnectionIssue === issue) return;
+        _notifConnectionIssue = issue;
+        const message = issue === 'offline'
+            ? 'You are offline. Notifications cannot be refreshed until your connection returns.'
+            : issue === 'timeout'
+                ? 'The notification request timed out. Check your connection and try again.'
+                : status
+                    ? 'Could not load notifications (HTTP ' + status + '). Please try again.'
+                    : 'Could not connect to notifications. Check your connection and try again.';
+        showToast(message, 'error');
+    }
+
+    function _anFetchWithTimeout(url, options) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 12000);
+        return fetch(url, Object.assign({}, options, { signal: controller.signal }))
+            .finally(() => clearTimeout(timer));
+    }
+
     /* -- Toast queue (welcome, overdue alert, room save/archive/restore results) --
        The server renders #toast-queue only when there is something to say:
        once after a real sign-in, or after a room redirect (?room_added=1 …).
@@ -644,7 +692,40 @@
         });
     }
 
+    const ANOTIF_BATCH_SIZE = 15;
+    let _anLazyShown = ANOTIF_BATCH_SIZE;
+    let _anLoadMoreButton = null;
+    let _anLazyObserver = null;
+
+    function _anLoadMore() {
+        if (!_anLoadMoreButton || _anLoadMoreButton.hidden) return;
+        _anLazyShown += ANOTIF_BATCH_SIZE;
+        filterNotifs(_anActiveFilter(), true);
+    }
+
+    function _anEnsureLoadMore() {
+        const list = document.getElementById('notifList');
+        if (!list) return;
+        _anLoadMoreButton = document.getElementById('notifLoadMore');
+        if (!_anLoadMoreButton) {
+            _anLoadMoreButton = document.createElement('button');
+            _anLoadMoreButton.type = 'button';
+            _anLoadMoreButton.id = 'notifLoadMore';
+            _anLoadMoreButton.className = 'notif-load-more';
+            _anLoadMoreButton.textContent = 'Load more notifications';
+            _anLoadMoreButton.addEventListener('click', _anLoadMore);
+            list.appendChild(_anLoadMoreButton);
+        }
+        if ('IntersectionObserver' in window && !_anLazyObserver) {
+            _anLazyObserver = new IntersectionObserver(entries => {
+                if (entries.some(entry => entry.isIntersecting)) _anLoadMore();
+            }, { root: list, rootMargin: '0px 0px 140px 0px' });
+            _anLazyObserver.observe(_anLoadMoreButton);
+        }
+    }
+
     function filterNotifs(cat, keepSelection) {
+        const previousFilter = _anActiveFilter();
         // A selection / pending delete must never silently follow you to a different pill.
         if (!keepSelection) {
             _anSelected.clear();
@@ -663,14 +744,17 @@
             if (allBtn) allBtn.classList.add('active');
         }
 
-        let anyCardVisible = false;
+        if (previousFilter !== cat) _anLazyShown = ANOTIF_BATCH_SIZE;
+        const matches = _anCards().filter(item => {
+            if (cat === 'all') return true;
+            if (cat === 'unread') return item.classList.contains('unread');
+            return item.dataset.cat === cat;
+        });
+        const visibleKeys = new Set(matches.slice(0, _anLazyShown).map(item => item.dataset.notifKey));
+        const anyCardVisible = visibleKeys.size > 0;
         document.querySelectorAll('#notifList .notif-item').forEach(item => {
-            let show;
-            if (cat === 'all') show = true;
-            else if (cat === 'unread') show = item.classList.contains('unread');
-            else show = item.dataset.cat === cat;
+            const show = visibleKeys.has(item.dataset.notifKey);
             item.style.display = show ? '' : 'none';
-            if (show) anyCardVisible = true;
         });
         document.querySelectorAll('#notifList .notif-group-label').forEach(label => {
             let anyVisible = false;
@@ -681,6 +765,12 @@
             }
             label.style.display = anyVisible ? '' : 'none';
         });
+
+        _anEnsureLoadMore();
+        if (_anLoadMoreButton) {
+            _anLoadMoreButton.hidden = matches.length <= _anLazyShown;
+            _anLoadMoreButton.textContent = 'Load more notifications (' + Math.max(0, matches.length - _anLazyShown) + ' remaining)';
+        }
 
         const filterEmpty = document.getElementById('notifFilterEmptyState');
         const hasAnyCardAtAll = !!document.querySelector('#notifList .notif-item');
@@ -735,9 +825,15 @@
         body.set('csrf_token', getCsrfToken());
         keys.forEach(k => body.append('keys[]', k));
         _anBusy++;
-        return fetch('notifications/api/notif-bulk.php', { method: 'POST', body: body, credentials: 'same-origin' })
+        return _anFetchWithTimeout('notifications/api/notif-bulk.php', { method: 'POST', body: body, credentials: 'same-origin' })
             .then(r => r.json().catch(() => ({})).then(j => {
-                if (!r.ok || j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                if (!r.ok) {
+                    const error = new Error(j.message || j.error || 'Request failed');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (j.status !== 'success') throw new Error(j.message || j.error || 'Request failed');
+                _notifConnectionIssue = '';
                 return j;
             }))
             .finally(() => { _anBusy--; });
@@ -766,8 +862,12 @@
         _anReapplyFilter();
         return _anBulk(read ? 'mark_read' : 'mark_unread', cards.map(c => c.dataset.notifKey))
             .then(() => true)
-            .catch(() => {
-                showToast('Could not update notifications. Please try again.');
+            .catch(error => {
+                cards.forEach(c => _anApplyReadState(c, !read));
+                _updateBadges(_getUnreadCount());
+                _updateChipCounts();
+                _anReapplyFilter();
+                _anReportNotificationIssue(error);
                 _notifPoll();
                 return false;
             });
@@ -787,14 +887,15 @@
                 showToast(gone.size === 1 ? 'Notification deleted.' : _anPlural(gone.size, 'notification') + ' deleted.');
                 return true;
             })
-            .catch(() => {
+            .catch(error => {
                 doomed.forEach(card => {
                     if (card._notifRemoveTimer) clearTimeout(card._notifRemoveTimer);
                     card._notifRemoveTimer = null;
                     card.classList.remove('notif-removing');
                 });
+                _anReapplyFilter();
                 _updateChipCounts();
-                showToast('Could not delete. Please try again.');
+                _anReportNotificationIssue(error);
                 _notifPoll();
                 return false;
             });
@@ -1035,11 +1136,22 @@
     function _notifPoll() {
         // Don't reshuffle the list under the admin's hands: pause while a bulk
         // action is in flight or a delete confirmation is open.
-        if (_anBusy > 0 || _anPending) return;
-        fetch('notifications/api/notif-list.php')
-            .then(r => r.ok ? r.json() : null)
+        if (_anBusy > 0 || _anPending || _notifPolling) return;
+        _notifPolling = true;
+        _anFetchWithTimeout('notifications/api/notif-list.php', { cache: 'no-store', credentials: 'same-origin' })
+            .then(r => r.json().catch(() => null).then(data => {
+                if (!r.ok) {
+                    const error = new Error('Notification request failed.');
+                    error.status = r.status;
+                    throw error;
+                }
+                if (!data || data.status !== 'success' || !Array.isArray(data.notifications)) {
+                    throw new Error('Notification response was invalid.');
+                }
+                return data;
+            }))
             .then(data => {
-                if (!data || data.status !== 'success') return;
+                _notifConnectionIssue = '';
                 const list = document.getElementById('notifList');
                 if (!list) return;
 
@@ -1069,6 +1181,7 @@
 
                 // Add cards for genuinely new notifications, newest group-appropriate spot.
                 const existingKeys = new Set(Array.from(list.querySelectorAll('.notif-item[data-notif-key]')).map(c => c.dataset.notifKey));
+                const newNotifications = data.notifications.filter(n => !existingKeys.has(n.key));
                 data.notifications.forEach(n => {
                     if (existingKeys.has(n.key)) return;
                     addedAny = true;
@@ -1100,8 +1213,10 @@
                 filterNotifs(activeFilter ? activeFilter.dataset.notifFilter : 'all', true);
 
                 _updateBadges(data.unread_count);
+                _anQueueNotificationToasts(newNotifications);
             })
-            .catch(() => { /* silent — polling shouldn't be noisy on network hiccups */ });
+            .catch(error => _anReportNotificationIssue(error))
+            .finally(() => { _notifPolling = false; });
     }
 
     function _deleteCardSilent(card) {
@@ -1116,6 +1231,7 @@
                 if (!next || !next.classList.contains('notif-item')) group.remove();
             }
             if (!document.querySelector('#notifList .notif-item')) _showEmptyState();
+            _anReapplyFilter();
             _updateChipCounts();
         }, 220);
     }
@@ -4189,7 +4305,10 @@
 
     /* ── Notification filter chips ───────────────────────────── */
     document.querySelectorAll('.notif-filter-chips .rq-filter-chip').forEach(btn => {
-        btn.addEventListener('click', function () { filterNotifs(this.dataset.notifFilter); });
+        btn.addEventListener('click', function () {
+            filterNotifs(this.dataset.notifFilter);
+            if (this.dataset.notifFilter === 'unread') _notifPoll();
+        });
     });
 
 
@@ -4376,9 +4495,18 @@
             removeFlag: 'eqm-remove-image-flag'
         });
         initNotifCards();
+        _anEnsureLoadMore();
+        filterNotifs('all', true);
         // Poll for new notifications (new requests, overdue items, room
         // issues, stock drops) every 25s without a full page reload.
-        setInterval(_notifPoll, 25000);
+        setInterval(() => { if (!document.hidden) _notifPoll(); }, 25000);
+        window.addEventListener('offline', () => _anReportNotificationIssue(null, true));
+        window.addEventListener('online', () => {
+            _notifConnectionIssue = '';
+            showToast('Connection restored. Notifications are syncing.', 'success');
+            _notifPoll();
+        });
+        if (!navigator.onLine) _anReportNotificationIssue(null, true);
         // A Notification Preferences switch was flipped (Settings): pull the feed right away so
         // the bell, its badge and the cards match what the server will now send.
         document.addEventListener('pupsync:notif-prefs-changed', function () { _notifPoll(); });
