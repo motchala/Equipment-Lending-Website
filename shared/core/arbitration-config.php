@@ -24,6 +24,8 @@ declare(strict_types=1);
  */
 final class ArbitrationConfig
 {
+    private const REFRESH_TOKEN_KEY = 'system_refresh_token';
+
     /** @var array<string, array<string, mixed>> */
     public const SCHEMA = [
         // ── Equipment: borrowing rules ──────────────────────────────────────
@@ -155,6 +157,24 @@ final class ArbitrationConfig
     public static function forget(): void
     {
         self::$cache = null;
+    }
+
+    public static function refreshToken(mysqli $conn): string
+    {
+        $st = $conn->prepare('SELECT config_value FROM tbl_arbitration_config WHERE config_key = ? LIMIT 1');
+        if (!$st) {
+            throw new \RuntimeException('Could not read the system refresh token: ' . $conn->error);
+        }
+        $key = self::REFRESH_TOKEN_KEY;
+        $st->bind_param('s', $key);
+        if (!$st->execute()) {
+            $error = $st->error;
+            $st->close();
+            throw new \RuntimeException('Could not read the system refresh token: ' . $error);
+        }
+        $row = $st->get_result()->fetch_assoc();
+        $st->close();
+        return (string)($row['config_value'] ?? '');
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -375,6 +395,25 @@ final class ArbitrationConfig
                 }
                 $st->close();
                 $changed[] = (string)$key;
+            }
+            if ($changed) {
+                // Publish a refresh token in the same transaction as the rules.
+                $refreshToken = bin2hex(random_bytes(16));
+                $st = $conn->prepare(
+                    'INSERT INTO tbl_arbitration_config (config_key, config_value) VALUES (?, ?)
+                     ON DUPLICATE KEY UPDATE config_value = VALUES(config_value)'
+                );
+                if (!$st) {
+                    throw new \RuntimeException('Could not prepare the system refresh token: ' . $conn->error);
+                }
+                $refreshKey = self::REFRESH_TOKEN_KEY;
+                $st->bind_param('ss', $refreshKey, $refreshToken);
+                if (!$st->execute()) {
+                    $error = $st->error;
+                    $st->close();
+                    throw new \RuntimeException('Could not update the system refresh token: ' . $error);
+                }
+                $st->close();
             }
             $conn->commit();
         } catch (\Throwable $e) {
