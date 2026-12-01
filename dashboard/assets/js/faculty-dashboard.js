@@ -4314,7 +4314,7 @@
         chips.appendChild(exitBtn);
 
         col.appendChild(chips);
-        setSending(false);
+        setSending(true);  // keep input locked while confirm chips are showing
 
         var csrfMeta = document.querySelector('meta[name="csrf-token"]');
 
@@ -4324,57 +4324,14 @@
             var chatBody = document.getElementById('actAiChatBody');
             var typing = appendTyping(chatBody);
 
-            // First: find the best available room for the collected slots
-            fetch('room-reservation/api/check-slot-availability.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    csrf_token:  csrfMeta ? csrfMeta.getAttribute('content') : '',
-                    campus:      slotsPayload.campus,
-                    date:        slotsPayload.date,
-                    start_time:  slotsPayload.start,
-                    end_time:    slotsPayload.end,
-                }),
-                credentials: 'same-origin',
-            })
-            .then(function (r) { return r.json(); })
-            .then(function (roomData) {
-                var rooms = roomData.rooms || [];
-                if (rooms.length === 0) {
-                    typing.remove();
-                    // Keep campus and date slots — only clear time and purpose
-                    // so the faculty can pick a different time without starting over
-                    var csrfForPartial = document.querySelector('meta[name="csrf-token"]');
-                    fetch('room-reservation/api/ai-slots-clear.php', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            csrf_token: csrfForPartial ? csrfForPartial.getAttribute('content') : ''
-                        }),
-                        credentials: 'same-origin',
-                    }).catch(function () {});
-                    _resetFlowId();
-                    appendAiBubble(chatBody,
-                        'No rooms are free at '
-                        + slotsPayload.start + '–' + slotsPayload.end
-                        + ' on ' + slotsPayload.date
-                        + ' at ' + (slotsPayload.campus === 'cite' ? 'PUP CITE' : 'PUP Main')
-                        + '. This slot was taken while we were chatting. '
-                        + 'To try again, type "reserve me a room" — your campus preference is remembered.'
-                    );
-                    setSending(false);
-                    return;
-                }
-                // Pick the first available room
-                var room = rooms[0];
-
-                // Now submit the reservation to chat-reserve.php
-                return fetch('room-reservation/api/chat-reserve.php', {
+            // Shared submit helper called with a resolved room_id and display label.
+            var submitReservation = function (roomId, roomLabel) {
+                fetch('room-reservation/api/chat-reserve.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         csrf_token:       csrfMeta ? csrfMeta.getAttribute('content') : '',
-                        room_id:          room.room_id,
+                        room_id:          roomId,
                         reservation_date: slotsPayload.date,
                         start_time:       slotsPayload.start,
                         end_time:         slotsPayload.end,
@@ -4390,11 +4347,18 @@
                         var statusLabel = d.final_status === 'Approved'
                             ? 'confirmed ✓'
                             : 'submitted — waiting for admin approval';
+                        var fmtTime = function (hhmm) {
+                            var parts = hhmm.split(':');
+                            var h = parseInt(parts[0], 10);
+                            var m = parts[1] || '00';
+                            var ap = h < 12 ? 'AM' : 'PM';
+                            h = h % 12 || 12;
+                            return h + (m !== '00' ? ':' + m : '') + ' ' + ap;
+                        };
                         appendAiBubble(chatBody,
-                            'Done! Your reservation for ' + room.room_name
-                            + ' (' + room.building_name + ') on '
-                            + slotsPayload.date + ' from '
-                            + slotsPayload.start + ' to ' + slotsPayload.end
+                            'Done! Your reservation for ' + roomLabel
+                            + ' on ' + slotsPayload.date + ' from '
+                            + fmtTime(slotsPayload.start) + ' to ' + fmtTime(slotsPayload.end)
                             + ' is ' + statusLabel + '.'
                         );
                         // Refresh My Activity so the new reservation appears immediately
@@ -4409,15 +4373,31 @@
                         );
                         _clearSlotSession(function () { setSending(false); });
                     }
+                })
+                .catch(function () {
+                    typing.remove();
+                    appendAiBubble(chatBody, 'Network error. Please check your connection and try again.');
+                    setSending(false);
                 });
-            })
-            .catch(function () {
-                typing.remove();
-                appendAiBubble(chatBody, 'Network error. Please check your connection and try again.');
-                setSending(false);
-            });
-        });
+            };
 
+            // If the AI already collected a room_id during slot-filling, use it directly.
+            if (slotsPayload.room_id && slotsPayload.room_id > 0) {
+                var directLabel = slotsPayload.room_name || ('Room #' + slotsPayload.room_id);
+                submitReservation(slotsPayload.room_id, directLabel);
+                return;
+            }
+
+            // No room_id — the AI skipped Step 5 (all slots given in one message).
+            // We cannot book without a confirmed room. Show a message and ask to pick.
+            typing.remove();
+            appendAiBubble(chatBody,
+                'I need you to pick a specific room before I can book. ' +
+                'Type "reserve me a room" to restart and choose a room from the list.'
+            );
+            _clearSlotSession(function () { setSending(false); });
+
+        });
         changeBtn.addEventListener('click', function () {
             chips.remove();
             _clearSlotSession(function () {
@@ -4886,7 +4866,7 @@
                     return;
                 }
 
-                var lastRow = appendAiBubble(body, data.reply);
+                var lastRow = data.reply ? appendAiBubble(body, data.reply) : (body.lastElementChild || null);
                 if (typeof data.remaining === 'number') updateCounter(data.remaining);
 
                 // Slot-filling: AI returned chip options (input stays locked)
