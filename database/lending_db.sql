@@ -1341,6 +1341,20 @@ CREATE TABLE `tbl_faculty_admin_notice` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `tbl_faculty_admin_notice_daily`
+--
+
+CREATE TABLE `tbl_faculty_admin_notice_daily` (
+  `faculty_id` varchar(50) NOT NULL,
+  `notice_date` date NOT NULL,
+  `request_id` int(11) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`faculty_id`,`notice_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
 --
 -- Dumping data for table `tbl_faculty_admin_notice`
 --
@@ -2064,6 +2078,7 @@ CREATE TABLE `tbl_requests` (
   `arbitration_rule` varchar(50) DEFAULT NULL,
   `submitted_by_name` varchar(255) DEFAULT NULL,
   `submitted_by_id` varchar(50) DEFAULT NULL,
+  `submitted_by_course` varchar(50) DEFAULT NULL,
   `submitted_as` varchar(20) DEFAULT NULL,
   `batch_id` char(36) DEFAULT NULL,
   `bundle_claim_token` varchar(64) DEFAULT NULL,

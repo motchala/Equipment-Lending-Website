@@ -4,9 +4,8 @@
  * Settings → Arbitration tab (Super Admin only).
  *
  * Every field in the panel carries data-arb-key="<setting key>".
- * Fields inside a card marked data-arb-live are SAVED to settings/api/save-arbitration.php.
- * The other cards are still UI only (steppers, presets and the Priority picker work on screen,
- * but nothing is sent to the server for them).
+ * Fields inside cards marked data-arb-live are sent to settings/api/save-arbitration.php when saved.
+ * Quick presets fill those fields; the Priority picker is sent as its own setting.
  */
 (function () {
     'use strict';

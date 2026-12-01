@@ -13,6 +13,7 @@ $faculty_id    = trim($body['faculty_id']      ?? '');
 $faculty_name  = trim($body['faculty_name']    ?? '');
 $student_name  = trim($body['student_name']    ?? '');
 $student_id    = trim($body['student_id']      ?? '');
+$student_course = trim((string)($body['student_course'] ?? ''));
 $equipment     = trim($body['equipment_name']  ?? '');
 $quantity      = max(1, (int)($body['quantity'] ?? 1));
 $room_id       = intval($body['room_id']       ?? 0);
@@ -38,6 +39,11 @@ if (
 require_once __DIR__ . '/../../shared/core/student-name.php';
 if (($name_err = student_name_error($student_name)) !== null) {
     echo json_encode(['error' => $name_err]);
+    exit();
+}
+require_once __DIR__ . '/../../shared/core/student-courses.php';
+if (!student_course_valid($student_course)) {
+    echo json_encode(['error' => 'Please select your course.']);
     exit();
 }
 
@@ -154,11 +160,11 @@ $ins = $conn->prepare(
         (faculty_name, faculty_id, equipment_name, instructor, room, room_id,
             borrow_date, return_date, borrow_time, return_time, borrow_qty, booking_mode,
             stock_applied, status, request_date,
-            submitted_by_name, submitted_by_id, submitted_as, batch_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'Waiting', NOW(), ?, ?, 'student', NULLIF(?, ''))"
+            submitted_by_name, submitted_by_id, submitted_by_course, submitted_as, batch_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'Waiting', NOW(), ?, ?, ?, 'student', NULLIF(?, ''))"
 );
 $ins->bind_param(
-    'sssssissssissss',
+    'sssssissssisssss',
     $faculty_name,
     $faculty_id,
     $equipment,
@@ -173,6 +179,7 @@ $ins->bind_param(
     $booking_mode,
     $student_name,
     $student_id,
+    $student_course,
     $batch_id
 );
 

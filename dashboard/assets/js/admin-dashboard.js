@@ -2826,6 +2826,15 @@
         return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ADM_TZ });
     }
 
+    function overdueDuration(seconds) {
+        var minutes = Math.max(1, Math.floor(Math.max(0, Number(seconds) || 0) / 60));
+        if (minutes < 60) return minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ' + (hours === 1 ? 'hour' : 'hours');
+        var days = Math.floor(hours / 24);
+        return days + ' ' + (days === 1 ? 'day' : 'days');
+    }
+
     /* "Oct 7, 2026, 3:00 PM" */
     function admLongDate(ts) {
         return new Date(ts * 1000).toLocaleString('en-US', {
@@ -4632,7 +4641,7 @@
             return {
                 id: directId || d.id, status: d.status, condition: d.condition, borrower: d.borrower, idNumber: d.idNumber,
                 reqType: d.reqType, equipment: d.equipment, instructor: d.instructor,
-                submittedAs: d.submittedAs, studentName: d.studentName,
+                submittedAs: d.submittedAs, studentName: d.studentName, studentCourse: d.studentCourse,
                 pickupName: d.pickupName,
                 room: d.room, submitted: d.submitted, dateNeeded: d.dateNeeded,
                 returnDate: d.returnDate, returnDateDisplay: d.returnDateDisplay,
@@ -4688,6 +4697,10 @@
             const studentRequest = ctx.submittedAs === 'student' && ctx.studentName;
             document.getElementById('detail-requester').textContent = studentRequest ? ctx.studentName : (ctx.borrower || '—');
             document.getElementById('detail-req-type').textContent = studentRequest ? 'Student (faculty-authorized)' : (ctx.reqType || 'Faculty');
+            const studentCourseItem = document.getElementById('detail-student-course-item');
+            const studentCourse = document.getElementById('detail-student-course');
+            if (studentCourseItem) studentCourseItem.hidden = !studentRequest || !ctx.studentCourse;
+            if (studentCourse) studentCourse.textContent = studentRequest ? (ctx.studentCourse || '—') : '—';
             const authorizerItem = document.getElementById('detail-authorizer-item');
             const authorizer = document.getElementById('detail-authorizer');
             if (authorizerItem) authorizerItem.hidden = !studentRequest;
@@ -5844,10 +5857,10 @@ function psSelectFmt(btn) {
         currentId = d.id;
 
         // ── header: status + when it was submitted ─────────────────────
-        var days = Math.max(1, Number(d.daysOverdue) || 0);
+        var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
         var labels = {
             scheduled: 'Scheduled', returned: 'Returned',
-            overdue: 'Overdue by ' + days + ' day' + (days === 1 ? '' : 's'),
+            overdue: 'Overdue by ' + overdueBy,
             due: 'Due today', pickup: 'Ready for pickup', waiting: 'Pending review', ok: 'Active'
         };
         var classes = {
@@ -5908,6 +5921,7 @@ function psSelectFmt(btn) {
         //    (The old "Instructor" field is dropped: new requests always store the faculty's own name in it.) ──
         var student = d.submittedAs === 'student' && has(d.studentName);
         txt('ps-ld-who', student ? d.studentName : d.borrower);
+        opt('ps-ld-course-row', 'ps-ld-course', student ? d.studentCourse : '');
         opt('ps-ld-auth-row', 'ps-ld-auth', student ? d.borrower : '');
         opt('ps-ld-pickup-row', 'ps-ld-pickup', student ? '' : d.pickupName);
 
@@ -7670,13 +7684,13 @@ function psSelectFmt(btn) {
                 var tr = trigger.closest('tr.eq-loan-row');
                 if (!tr) return;
                 var d = tr.dataset;
-                var days = Math.max(1, parseInt(d.daysOverdue || '0', 10) || 1);
+                var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
                 var due = d.dueLabel || d.returnDateDisplay || 'the due date';
                 if (noticeId) noticeId.value = d.id || '';
                 setNoticeSummary(0, d.borrower);
                 setNoticeSummary(1, d.idNumber);
                 setNoticeSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setNoticeSummary(3, days + ' day' + (days === 1 ? '' : 's'));
+                setNoticeSummary(3, overdueBy);
 
                 // Show "notice already sent" warning banner inside the modal
                 var histAlert = document.getElementById('overdue-notice-history-alert');
@@ -7699,7 +7713,7 @@ function psSelectFmt(btn) {
                     noticePreview.textContent = 'Dear ' + (d.borrower || 'Borrower') + ',\n\n'
                         + 'This is an official overdue-return notice from PUPSync Admin. '
                         + (d.equipment || 'The borrowed equipment') + ' was due on ' + due + ' and is now '
-                        + days + ' day' + (days === 1 ? '' : 's') + ' overdue.\n\n'
+                        + 'overdue by ' + overdueBy + '.\n\n'
                         + 'Please return this equipment to the Admin Office immediately. '
                         + 'Your borrowing access remains blocked until the return is recorded.\n\n'
                         + 'PUPSync Admin';

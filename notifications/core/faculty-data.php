@@ -90,6 +90,15 @@ if (!function_exists('fnotif_ensure_admin_notice_table')) {
                 KEY `idx_request` (`request_id`)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
         );
+        $conn->query(
+            "CREATE TABLE IF NOT EXISTS `tbl_faculty_admin_notice_daily` (
+                `faculty_id` varchar(50) NOT NULL,
+                `notice_date` date NOT NULL,
+                `request_id` int(11) DEFAULT NULL,
+                `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+                PRIMARY KEY (`faculty_id`, `notice_date`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci"
+        );
     }
 }
 
@@ -425,6 +434,18 @@ if (!function_exists('fnotif_date_ts')) {
         } catch (Exception $ex) {
             return 0;
         }
+    }
+}
+
+if (!function_exists('fnotif_overdue_duration')) {
+    function fnotif_overdue_duration(int $seconds): string
+    {
+        $minutes = max(1, intdiv(max(0, $seconds), 60));
+        if ($minutes < 60) return $minutes . ' ' . ($minutes === 1 ? 'minute' : 'minutes');
+        $hours = intdiv($minutes, 60);
+        if ($hours < 24) return $hours . ' ' . ($hours === 1 ? 'hour' : 'hours');
+        $days = intdiv($hours, 24);
+        return $days . ' ' . ($days === 1 ? 'day' : 'days');
     }
 }
 
@@ -778,9 +799,11 @@ if (!function_exists('fnotif_build_list')) {
                         break;
 
                     case 'Overdue':
-                        $dueTs    = fnotif_date_ts($conn, $r['return_date']);
-                        $daysLate = max(0, (int)floor(($now - $dueTs) / 86400));
-                        $lateStr  = $daysLate . ' day' . ($daysLate !== 1 ? 's' : '');
+                        $dueTime = !empty($r['return_time']) ? (string)$r['return_time'] : '23:59:59';
+                        $dueTs = fnotif_date_ts($conn, $r['return_date'], $dueTime);
+                        $lateStr = fnotif_overdue_duration($now - $dueTs);
+                        $dueLabel = date('M j, Y', $dueTs);
+                        if (!empty($r['return_time'])) $dueLabel .= ' ' . date('g:i A', $dueTs);
                         $add([
                             'key' => 'overdue-' . $id,
                             'cat' => 'overdue',
@@ -788,14 +811,14 @@ if (!function_exists('fnotif_build_list')) {
                             'icon_class' => 'ni-overdue',
                             'urgent' => true,
                             'title' => 'Overdue: ' . $equip,
-                            'body'  => ($daysLate > 0 ? '<strong>' . $e($lateStr) . '</strong> overdue.' : '<strong>Past its return time.</strong>') . ' Please return it.',
-                            'short' => ($daysLate > 0 ? '<strong>' . $e($lateStr) . '</strong> overdue' : '<strong>Past its return time</strong>') . ' — please return',
+                            'body'  => '<strong>Overdue by ' . $e($lateStr) . '.</strong> Please return it.',
+                            'short' => '<strong>Overdue by ' . $e($lateStr) . '</strong> — please return',
                             'ts'    => $dueTs,
                             'time_label' => 'Due ' . date('M j', $dueTs),
                             'detail' => [
                                 $d('Equipment', $ctx['unit']),
-                                $d('Due Date', $returnStr, true),
-                                $d('Days Overdue', $lateStr, true),
+                                $d('Due Date', $dueLabel, true),
+                                $d('Late By', $lateStr, true),
                             ],
                             'link' => $lendingLink,
                         ]);
