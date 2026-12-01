@@ -1688,6 +1688,10 @@
         var r = null;
         try { r = normReceipt(JSON.parse(sessionStorage.getItem(RECEIPT_KEY) || 'null')); } catch (e) { }
         if (!r) { banner.hidden = true; return; }
+        // Hide the banner once every item has reached a terminal state — nothing left to act on.
+        var TERMINAL = ['Returned', 'Declined', 'Cancelled', 'Missing'];
+        var allDone = r.items.every(function (i) { return TERMINAL.indexOf(itemStatus(i)) !== -1; });
+        if (allDone) { banner.hidden = true; sessionStorage.removeItem(RECEIPT_KEY); return; }
         st.receipt = r;
         var names = r.items.map(function (i) { return (i.qty > 1 ? i.qty + '× ' : '') + i.equipment; }).join(', ');
         var bt = $('receiptBanner').querySelector('strong');
@@ -1789,7 +1793,8 @@
         function returnBox(tok, live, subLive, subLocked) {
             return '<div class="st-qr-box' + (live ? '' : ' is-locked') + '"><p class="st-qr-title">Return QR<span>' +
                 (live ? subLive : subLocked) + '</span></p>' +
-                '<div class="st-qr is-return" data-qr="' + esc(returnUrl(tok)) + '" data-color="#444444"></div></div>';
+                '<div class="st-qr is-return" data-qr="' + esc(returnUrl(tok)) + '" data-color="#444444"></div>' +
+                '<p class="st-qr-hint">' + icon('photo_camera') + 'Take a screenshot or photo of this QR code so you can return the item later.</p></div>';
         }
         function reqCard(head, rows, note, qrs, cls) {
             return '<div class="st-card st-req' + (cls || '') + '">' + head + '<div class="st-rq-rows">' + rows + '</div>' +

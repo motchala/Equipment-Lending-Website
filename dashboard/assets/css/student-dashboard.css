@@ -2307,6 +2307,22 @@ select.st-input option:disabled {
     height: auto !important;
 }
 
+.st-qr-hint {
+    display: flex;
+    align-items: flex-start;
+    gap: 5px;
+    margin: 8px 0 0;
+    font-size: 0.72rem;
+    color: var(--st-muted);
+    line-height: 1.45;
+}
+
+.st-qr-hint .material-symbols-outlined {
+    font-size: 14px;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
 .st-qr-fail {
     display: block;
     padding: 36px 6px;

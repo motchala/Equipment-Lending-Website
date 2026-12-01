@@ -441,7 +441,6 @@
                                             // Second line under the requester: what the room is for (decision-ready at a glance).
                                             $ar_line2 = [];
                                             if (trim((string)($ar['purpose'] ?? '')) !== '') $ar_line2[] = trim((string)$ar['purpose']);
-                                            if ((int)($ar['attendees'] ?? 0) > 1)            $ar_line2[] = (int)$ar['attendees'] . ' attendees';
                                             if ($ar_is_stud)                                  $ar_line2[] = 'via ' . $ar['faculty_name'];
                                             $ar_line2_txt = $ar_line2 ? implode(' · ', $ar_line2) : '—';
                                         ?>
@@ -458,7 +457,6 @@
                                                 data-faculty-name="<?php echo htmlspecialchars((string)$ar['faculty_name']); ?>"
                                                 data-faculty-id="<?php echo htmlspecialchars(faculty_id_display((string)($ar['faculty_id'] ?? ''), 'Not set')); ?>"
                                                 data-purpose="<?php echo htmlspecialchars($ar['purpose'] ?? ''); ?>"
-                                                data-attendees="<?php echo (int)($ar['attendees'] ?? 0); ?>"
                                                 data-status="<?php echo htmlspecialchars($ar['status']); ?>"
                                                 data-reason="<?php echo htmlspecialchars($ar_reason_out); ?>"
                                                 data-notes="<?php echo htmlspecialchars($ar['notes'] ?? ''); ?>"

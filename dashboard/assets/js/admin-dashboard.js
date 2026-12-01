@@ -6229,7 +6229,6 @@ function psSelectFmt(btn) {
         txt('ps-rr-room', d.room);
         txt('ps-rr-where', d.where);
         txt('ps-rr-purpose', d.purpose);
-        opt('ps-rr-attendees-row', 'ps-rr-attendees', Number(d.attendees) > 0 ? d.attendees : '');
         txt('ps-rr-date', d.date);
         txt('ps-rr-time', d.time);
 
