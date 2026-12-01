@@ -8,19 +8,17 @@ declare(strict_types=1);
  * "Extend" for a borrowed item that has reached its return time (faculty My Activity).
  *
  * WHO CAN EXTEND
- *   The faculty member who holds the loan, ONCE per loan, in either of these two situations:
- *     - NEAR DUE: the loan is On Loan (collected) and its return moment is at most
- *       EXTEND_WINDOW_SECONDS (15 minutes) away, so asking in time is never recorded as late;
- *     - OVERDUE: the loan is Overdue (or On Loan after its return moment plus the one-hour grace).
+ *   The faculty member who holds the loan, ONCE per loan, after the borrow period ends and
+ *   within a 1-day + leeway window (Flow A):
+ *     - now >= borrow_end_time (the return moment has arrived)
+ *     - now < extend_window_end, where extend_window_end = borrow_end_time + OVERDUE_GRACE_MINUTES + 1 day
+ *       (e.g. if due at 4 PM Dec 1, the window closes at 5 PM Dec 2).
  *   An Approved booking that was never collected cannot be extended: nothing is out (it can be
  *   cancelled instead). (return moment = return_date + return_time, end of that day when no time was set.)
  *
  * HOW LONG
- *   - OVERDUE loan: one choice, until the next open day at the loan's usual return time of day
- *     (tomorrow, or Monday when tomorrow is a Sunday; the office is closed on Sundays).
- *   - NEAR-DUE hourly ("today") loan: +1 / 2 / 3 / 5 hours counted from the return moment, rounded up
- *     to the next 5 minutes, never past closing time (BookingSchedule::dayEnd()).
- *   - NEAR-DUE day loan: +1 day from the return date, keeping the return time of day (one day at most).
+ *   Always exactly one option: until borrow_end_time + 1 day (same time of day as the original due time).
+ *   The 1-hour leeway on the new end time is handled naturally by the existing grace-period logic.
  *
  * AVAILABILITY (the same ledger the Borrow form and the arbitration engine use)
  *   The units already in the faculty member's hands stay theirs; what must hold is that no
@@ -38,7 +36,7 @@ declare(strict_types=1);
  *
  * WHEN IT IS ALLOWED
  *   The request row keeps its stock (nothing is returned or re-taken), gets the NEW return date and
- *   time and goes (back) to On Loan, whatever it was before (near due or Overdue): the earlier due time,
+ *   time and goes (back) to On Loan, whatever it was before (Overdue or On Loan): the earlier due time,
  *   and any overdue status that came with it, is REPLACED, not kept. From then on the loan is judged
  *   against the new return moment: it is active again, no longer blocks new borrowing, and only counts
  *   as late if it is not returned by the new time. extension_count goes up to 1. The decision is made
@@ -65,13 +63,8 @@ final class BorrowExtension
 {
     /** Extensions allowed per loan: one, always. */
     public const MAX_EXTENSIONS = 1;
-    /** How long before the return time a loan can already be extended (so asking in time is never "late"). */
-    public const EXTEND_WINDOW_SECONDS = 900;
-    /** The one choice an overdue loan gets ("until tomorrow"); not one of the hour / day lengths below. */
+    /** The one extension option (hours) for Flow A: +1 day from the original due time. */
     public const OVERDUE_CHOICE = 24;
-    private const EXTENSION_DAY_START = '07:00';
-    private const EXTENSION_HOURS = [1, 2, 3, 5];
-    private const EXTENSION_DAYS = [1];   // an extension adds one day at most
 
     private static ?bool $ready = null;
 
@@ -223,94 +216,48 @@ final class BorrowExtension
     }
 
     /**
-     * True when this loan can be extended right now: overdue, or within the 15-minute window before
-     * its due time or the one-hour grace after it. (The one-extension limit is checked separately.)
+     * The last moment a loan can be extended (Flow A):
+     *   borrow_end_time + OVERDUE_GRACE_MINUTES + 1 day
+     * e.g. due at 4 PM Dec 1 → window closes at 5 PM Dec 2.
      */
-    public static function isExtendable(array $row, DateTimeImmutable $now): bool
+    public static function extendWindowEnd(array $row): DateTimeImmutable
     {
-        if (self::isLate($row, $now)) {
-            return true;
-        }
-        return (string)($row['status'] ?? '') === 'On Loan'
-            && $now >= self::dueAt($row)->modify('-' . self::EXTEND_WINDOW_SECONDS . ' seconds');
-    }
-
-    /** True when the next open day after $now is a Monday because tomorrow is a Sunday. */
-    private static function skipsSunday(DateTimeImmutable $now): bool
-    {
-        return (int)$now->modify('+1 day')->format('w') === 0;
-    }
-
-    /** The new return moment for an overdue loan: the next open day, at the loan's usual return time of day. */
-    public static function nextOpenDue(array $row, DateTimeImmutable $now): DateTimeImmutable
-    {
-        $day = $now->modify(self::skipsSunday($now) ? '+2 days' : '+1 day');
-        $time = substr(trim((string)($row['return_time'] ?? '')), 0, 5);
-        if ($time === '') {
-            $time = BookingSchedule::dayEnd();
-        }
-        $time = max(self::EXTENSION_DAY_START, min(BookingSchedule::dayEnd(), $time));
-        return new DateTimeImmutable($day->format('Y-m-d') . ' ' . $time . ':00', $now->getTimezone());
+        return self::dueAt($row)
+            ->modify('+' . BookingSchedule::OVERDUE_GRACE_MINUTES . ' minutes')
+            ->modify('+1 day');
     }
 
     /**
-     * The extension choices this loan has, each with its new return moment.
-     * Overdue: exactly one (until the next open day). Before overdue, hours (hourly loans) or days
-     * (day loans), counted from the return moment or now during the grace period. May be empty (for
-     * example hourly loans when it is too late in the day).
+     * True when this loan can be extended right now (Flow A):
+     *   - now >= borrow_end_time (the borrow period has ended)
+     *   - now < extend_window_end (still within 1 day + leeway after the due time)
+     *   - status is On Loan or Overdue (not a terminal state)
+     * The one-extension limit is checked separately via atLimit().
+     */
+    public static function isExtendable(array $row, DateTimeImmutable $now): bool
+    {
+        $status = (string)($row['status'] ?? '');
+        if (!in_array($status, ['On Loan', 'Overdue'], true)) {
+            return false;
+        }
+        return $now >= self::dueAt($row) && $now < self::extendWindowEnd($row);
+    }
+
+    /**
+     * The one extension option for a post-due loan (Flow A): +1 day from the original due time,
+     * keeping the same time of day. Always returns exactly one entry when the loan is extendable.
      *
      * @return list<array{length:int, unit:string, label:string, due:DateTimeImmutable}>
      */
     public static function options(array $row, DateTimeImmutable $now): array
     {
-        $tz  = $now->getTimezone();
-        $out = [];
-
-        if (self::isLate($row, $now)) {
-            return [[
-                'length' => self::OVERDUE_CHOICE,
-                'unit'   => 'tomorrow',
-                'label'  => self::skipsSunday($now) ? 'Until Monday' : 'Until tomorrow',
-                'due'    => self::nextOpenDue($row, $now),
-            ]];
-        }
-
-        // Before overdue: count from the return moment, or from now during the grace period.
-        $dueAt = self::dueAt($row);
-        $from  = $dueAt > $now ? $dueAt : $now;
-
-        if (self::mode($row) === 'today') {
-            // Hourly loan: more hours today (office hours only)
-            $day   = $from->format('Y-m-d');
-            $open  = new DateTimeImmutable($day . ' ' . self::EXTENSION_DAY_START . ':00', $tz);
-            $close = new DateTimeImmutable($day . ' ' . BookingSchedule::dayEnd() . ':00', $tz);
-            $base  = $from < $open ? $open : $from;
-            $base  = (new DateTimeImmutable('@' . (int)(ceil($base->getTimestamp() / 300) * 300)))->setTimezone($tz);
-
-            foreach (self::EXTENSION_HOURS as $hours) {
-                $hours = (int)$hours;
-                $due   = $base->modify('+' . $hours . ' hours');
-                if ($due > $close) {
-                    continue;
-                }
-                $out[] = ['length' => $hours, 'unit' => 'hours', 'label' => '+' . $hours . ($hours === 1 ? ' hour' : ' hours'), 'due' => $due];
-            }
-            return $out;
-        }
-
-        // Day loan (or an older request without a mode): more days, same return time of day
-        $time = substr(trim((string)($row['return_time'] ?? '')), 0, 5);
-        if ($time === '') {
-            $time = BookingSchedule::dayEnd();
-        }
-        $time = max(self::EXTENSION_DAY_START, min(BookingSchedule::dayEnd(), $time));
-
-        foreach (self::EXTENSION_DAYS as $days) {
-            $days  = (int)$days;
-            $due   = new DateTimeImmutable($from->modify('+' . $days . ' days')->format('Y-m-d') . ' ' . $time . ':00', $tz);
-            $out[] = ['length' => $days, 'unit' => 'days', 'label' => '+' . $days . ($days === 1 ? ' day' : ' days'), 'due' => $due];
-        }
-        return $out;
+        $due = self::dueAt($row)->modify('+1 day');
+        return [[
+            'length' => self::OVERDUE_CHOICE,
+            'unit'   => 'days',
+            'label'  => '+1 day',
+            'due'    => $due,
+        ]];
     }
 
     /** "Today, 5:30 PM" / "Tomorrow, 5:00 PM" / "Oct 22, 5:00 PM" */
@@ -385,7 +332,7 @@ final class BorrowExtension
     private static function notDueMessage(array $row): string
     {
         return match ((string)$row['status']) {
-            'On Loan'  => 'You can extend this item during the last ' . intdiv(self::EXTEND_WINDOW_SECONDS, 60) . ' minutes before it is due, or after.',
+            'On Loan'  => 'Extending is only available after your borrow period ends. Come back once the return time has passed.',
             'Approved' => 'This item has not been collected yet, so there is nothing to extend.',
             'Returned' => 'This item has already been returned.',
             default    => 'This item is not currently on loan, so it cannot be extended.',
@@ -416,7 +363,6 @@ final class BorrowExtension
 
         $late    = self::isLate($row, $now);
         $due     = self::dueAt($row);
-        $inGrace = (string)$row['status'] === 'On Loan' && $now >= $due && !$late;
         $options = [];
         foreach (self::options($row, $now) as $o) {
             $why = self::denial($conn, $row, $o['due'], $now);
@@ -440,17 +386,11 @@ final class BorrowExtension
             'used'      => (int)($row['extension_count'] ?? 0),
             'max'       => self::maxExtensions(),
             'kind'      => $late ? 'overdue' : 'soon',
-            'hint'      => $late
-                ? 'You can extend once. It is checked against other bookings first, and the loan is no longer overdue once extended.'
-                : ($inGrace
-                    ? 'You can extend once during the one-hour grace period. The extension is counted from now and checked against other bookings first.'
-                    : 'You can extend once. It is counted from the return time and checked against other bookings first.'),
+            'hint'      => 'You can extend once, within 1 day after your borrow period ends. The new return time is set to the same time of day, one day later.',
             'options'   => $options,
         ];
         if (!$options) {
-            $out['error'] = self::mode($row) === 'today'
-                ? 'It is too late in the day to extend this item (the office closes at ' . fact_time(BookingSchedule::dayEnd() . ':00') . '). Please return it to the Admin Office.'
-                : 'No extension length is available for this item.';
+            $out['error'] = 'No extension length is available for this item.';
         }
         return $out;
     }
