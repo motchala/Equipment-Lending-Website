@@ -48,7 +48,7 @@ require_once __DIR__ . '/../../activity/core/faculty-data.php';   // also loads 
 $conn       = getDB();
 $faculty_id = (string)$_SESSION['faculty_id'];
 
-// Bring statuses up to date first (a loan that just reached its return time becomes Overdue)
+// Bring statuses up to date first; an unreturned loan becomes Overdue after its one-hour grace period.
 fact_eq_housekeeping($conn);
 
 if ($method === 'GET') {

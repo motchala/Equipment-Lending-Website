@@ -11,7 +11,7 @@ declare(strict_types=1);
  *   The faculty member who holds the loan, ONCE per loan, in either of these two situations:
  *     - NEAR DUE: the loan is On Loan (collected) and its return moment is at most
  *       EXTEND_WINDOW_SECONDS (15 minutes) away, so asking in time is never recorded as late;
- *     - OVERDUE: the loan is Overdue (or On Loan with the return moment already behind us).
+ *     - OVERDUE: the loan is Overdue (or On Loan after its return moment plus the one-hour grace).
  *   An Approved booking that was never collected cannot be extended: nothing is out (it can be
  *   cancelled instead). (return moment = return_date + return_time, end of that day when no time was set.)
  *
@@ -211,16 +211,20 @@ final class BorrowExtension
         return ($from !== '' && $from === (string)($row['return_date'] ?? '')) ? 'today' : 'future';
     }
 
-    /** True when the loan is out and its return moment has passed (Overdue, or On Loan not yet flagged). */
+    /** True when the loan is out and its return moment plus the overdue grace has passed. */
     public static function isLate(array $row, DateTimeImmutable $now): bool
     {
         $status = (string)($row['status'] ?? '');
-        return $status === 'Overdue' || ($status === 'On Loan' && self::dueAt($row) <= $now);
+        if ($status === 'Overdue') {
+            return true;
+        }
+        return $status === 'On Loan'
+            && self::dueAt($row)->modify('+' . BookingSchedule::OVERDUE_GRACE_MINUTES . ' minutes') <= $now;
     }
 
     /**
-     * True when this loan can be extended right now: it is overdue, or still active but within
-     * EXTEND_WINDOW_SECONDS of its return moment. (The one-extension limit is checked separately.)
+     * True when this loan can be extended right now: overdue, or within the 15-minute window before
+     * its due time or the one-hour grace after it. (The one-extension limit is checked separately.)
      */
     public static function isExtendable(array $row, DateTimeImmutable $now): bool
     {
@@ -251,8 +255,9 @@ final class BorrowExtension
 
     /**
      * The extension choices this loan has, each with its new return moment.
-     * Overdue: exactly one (until the next open day). Near due: hours (hourly loans) or days (day loans),
-     * counted from the return moment. May be empty (for example hourly loans when it is too late in the day).
+     * Overdue: exactly one (until the next open day). Before overdue, hours (hourly loans) or days
+     * (day loans), counted from the return moment or now during the grace period. May be empty (for
+     * example hourly loans when it is too late in the day).
      *
      * @return list<array{length:int, unit:string, label:string, due:DateTimeImmutable}>
      */
@@ -270,7 +275,7 @@ final class BorrowExtension
             ]];
         }
 
-        // Still active, near its return time: counted from the return moment (never earlier than now)
+        // Before overdue: count from the return moment, or from now during the grace period.
         $dueAt = self::dueAt($row);
         $from  = $dueAt > $now ? $dueAt : $now;
 
@@ -411,6 +416,7 @@ final class BorrowExtension
 
         $late    = self::isLate($row, $now);
         $due     = self::dueAt($row);
+        $inGrace = (string)$row['status'] === 'On Loan' && $now >= $due && !$late;
         $options = [];
         foreach (self::options($row, $now) as $o) {
             $why = self::denial($conn, $row, $o['due'], $now);
@@ -436,7 +442,9 @@ final class BorrowExtension
             'kind'      => $late ? 'overdue' : 'soon',
             'hint'      => $late
                 ? 'You can extend once. It is checked against other bookings first, and the loan is no longer overdue once extended.'
-                : 'You can extend once. It is counted from the return time and checked against other bookings first.',
+                : ($inGrace
+                    ? 'You can extend once during the one-hour grace period. The extension is counted from now and checked against other bookings first.'
+                    : 'You can extend once. It is counted from the return time and checked against other bookings first.'),
             'options'   => $options,
         ];
         if (!$options) {
@@ -515,7 +523,13 @@ final class BorrowExtension
 
             // The new return moment REPLACES the old one (and any overdue status that came with it)
             $wasLate = self::isLate($row, $now);
-            $lateNow = max(0, $now->getTimestamp() - self::dueAt($row)->getTimestamp());
+            $dueAt = self::dueAt($row);
+            $overdueAt = $dueAt->modify('+' . BookingSchedule::OVERDUE_GRACE_MINUTES . ' minutes');
+            $lateNow = max(0, $now->getTimestamp() - $overdueAt->getTimestamp());
+            $overdueDuration = $lateNow < 60 ? 'less than a minute' : self::duration($lateNow);
+            $timingDetail = $wasLate
+                ? 'Was overdue for ' . $overdueDuration . '; '
+                : ($now < $dueAt ? 'Asked before it was due; ' : 'Asked during the one-hour grace period; ');
             $nth     = (int)($row['extension_count'] ?? 0) + 1;
 
             $upd = $conn->prepare(
@@ -537,9 +551,9 @@ final class BorrowExtension
             }
 
             // Admin trail (same transaction: it exists if and only if the extension does)
-            $previous = self::dueAt($row)->format('M j, g:i A');
+            $previous = $dueAt->format('M j, g:i A');
             $detail = 'Until ' . $chosen['due']->format('M j, g:i A') . ' (' . $chosen['label'] . ', extension ' . $nth . ' of ' . self::maxExtensions() . '). '
-                . ($wasLate ? 'Was overdue by ' . self::duration($lateNow) . '; ' : 'Asked before it was due; ')
+                . $timingDetail
                 . 'previous return ' . $previous . '.';
             $ev = $conn->prepare(
                 "INSERT INTO tbl_request_events (request_id, borrower_id, borrower_name, equipment_name, `event`, detail, created_at)
