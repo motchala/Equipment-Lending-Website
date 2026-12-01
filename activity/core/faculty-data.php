@@ -240,7 +240,7 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
                         $origTime = fact_s($row, 'original_return_time');
                         $orig     = new DateTimeImmutable(fact_s($row, 'original_return_date') . ' ' . ($origTime !== '' ? $origTime : '23:59:59'), $tz);
                         $item['late_base_ts']   = $orig->getTimestamp();
-                        $item['orig_due_label'] = fact_day_label($now, $orig, false) . ($origTime !== '' ? ', ' . fact_time($origTime) : '');
+                        $item['orig_due_label'] = fact_day_label($now, $orig, false) . ($origTime !== '' ? ' · ' . fact_time($origTime) : '');
                     } catch (Throwable $e) {
                         // an unreadable original date just means we fall back to the current one
                     }
@@ -516,14 +516,14 @@ function fact_eq_render_item(array $it, string $kind, string $rootUrl, DateTimeI
     // The "when" line: what the person most needs to know about this row
     if ($kind === 'live') {
         $dueAbs = fact_day_label($now, $due, false)
-            . (fact_s($it, 'due_time') !== '' ? ', ' . fact_time(fact_s($it, 'due_time')) : '');
+            . (fact_s($it, 'due_time') !== '' ? ' · ' . fact_time(fact_s($it, 'due_time')) : '');
         if ($isOverdue) {
             $when = '<span class="fact-late">' . fact_h(fact_eq_late_short($now->getTimestamp() - fact_i($it, 'due_ts'))) . '</span>'
                 . ' · Due ' . fact_h($dueAbs);
         } else {
             $day = fact_day_label($now, $due);
             $day = in_array($day, ['Today', 'Tomorrow'], true) ? strtolower($day) : $day;
-            $when = 'Due ' . fact_h($day . (fact_s($it, 'due_time') !== '' ? ', ' . fact_time(fact_s($it, 'due_time')) : ''));
+            $when = 'Due ' . fact_h($day . (fact_s($it, 'due_time') !== '' ? ' · ' . fact_time(fact_s($it, 'due_time')) : ''));
         }
     } else {
         $when = fact_h(fact_range_label($now, $start, fact_s($it, 'start_time'), $due, fact_s($it, 'due_time')));
@@ -733,7 +733,7 @@ function fact_eq_render_history_rows(array $d, string $rootUrl): string
         $note  = '';
         if ($status === 'Returned' && fact_i($it, 'returned_ts') > 0) {
             $ret   = (new DateTimeImmutable('@' . fact_i($it, 'returned_ts')))->setTimezone($tz);
-            $when2 = 'Returned ' . fact_day_label($now, $ret, false) . ', ' . $ret->format('g:i A');
+            $when2 = 'Returned ' . fact_day_label($now, $ret, false) . ' · ' . $ret->format('g:i A');
             // Judged against when it was ORIGINALLY due: an extension never makes a late return look on time
             if (fact_i($it, 'returned_ts') > fact_i($it, 'late_base_ts')) {
                 $note = 'Returned late';
@@ -874,7 +874,7 @@ function fact_eq_todo(array $d): array
             }
             $day  = fact_day_label($now, new DateTimeImmutable(fact_s($first, 'start_date'), $tz));
             $day  = in_array($day, ['Today', 'Tomorrow'], true) ? strtolower($day) : $day;
-            $when = 'starts ' . $day . (fact_s($first, 'start_time') !== '' ? ', ' . fact_time(fact_s($first, 'start_time')) : '');
+            $when = 'starts ' . $day . (fact_s($first, 'start_time') !== '' ? ' · ' . fact_time(fact_s($first, 'start_time')) : '');
         }
         $out[] = fact_todo_item(
             'equipment', 3, 'ok', 'qr_code_2',

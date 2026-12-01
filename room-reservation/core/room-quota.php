@@ -407,7 +407,7 @@ function fact_day_label(DateTimeImmutable $now, DateTimeImmutable $date, bool $r
             return 'Tomorrow';
         }
     }
-    return $date->format($date->format('Y') === $now->format('Y') ? 'M j' : 'M j, Y');
+    return $date->format('M d, Y');
 }
 
 /**
@@ -429,11 +429,11 @@ function fact_range_label(
 
     if ($from->format('Y-m-d') === $to->format('Y-m-d')) {
         if ($t1 !== '' && $t2 !== '') {
-            return $d1 . ', ' . $t1 . ' – ' . $t2;
+            return $d1 . ' · ' . $t1 . ' – ' . $t2;
         }
-        return $t1 !== '' ? $d1 . ', ' . $t1 : $d1;
+        return $t1 !== '' ? $d1 . ' · ' . $t1 : $d1;
     }
-    return $d1 . ($t1 !== '' ? ', ' . $t1 : '') . ' – ' . $d2 . ($t2 !== '' ? ', ' . $t2 : '');
+    return $d1 . ($t1 !== '' ? ' · ' . $t1 : '') . ' – ' . $d2 . ($t2 !== '' ? ' · ' . $t2 : '');
 }
 
 /**

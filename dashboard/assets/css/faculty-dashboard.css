@@ -12188,7 +12188,7 @@ body .side-nav .side-nav-user .side-nav-user-name {
 }
 
 #panel-activity .fact-table thead th:first-child {
-    width: 48%;
+    width: 55%;
 }
 
 #panel-activity .fact-table td {
@@ -12225,16 +12225,7 @@ body .side-nav .side-nav-user .side-nav-user-name {
     text-align: right;
 }
 
-/* Action column: the only place a history row can have a button (Join waitlist) */
-#panel-activity .fact-col-action {
-    width: 150px;
-    text-align: right;
-    white-space: nowrap;
-}
-
-#panel-activity .fact-table thead th.fact-col-action {
-    text-align: right;
-}
+/* Action column removed */
 
 #panel-activity .fact-cell {
     display: flex;

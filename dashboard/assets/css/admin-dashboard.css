@@ -9098,11 +9098,25 @@ body:has(#roomDeleteConfirm:not(.hidden)) {
 .inv-table thead th:first-child,
 .inv-table tbody td:first-child {
     padding-left: 1rem;
+    width: auto; /* Equipment column takes remaining space */
+}
+
+/* Category, Condition, Stock, Actions — pin to content width */
+.inv-table thead th:nth-child(2),
+.inv-table tbody td:nth-child(2),
+.inv-table thead th:nth-child(3),
+.inv-table tbody td:nth-child(3),
+.inv-table thead th:nth-child(4),
+.inv-table tbody td:nth-child(4) {
+    width: 1%;
+    white-space: nowrap;
 }
 
 .inv-table thead th:last-child,
 .inv-table tbody td:last-child {
     padding-right: 1rem;
+    width: 1%;
+    white-space: nowrap;
 }
 
 .inv-table .fac-person-sub {
