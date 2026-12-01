@@ -1076,7 +1076,15 @@
 
 @media (max-width: 1180px) {
     #panel-home .fdb-kpis {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
+    #panel-home .fdb-kpi:nth-child(-n+3) {
+        grid-column: span 2;
+    }
+
+    #panel-home .fdb-kpi:nth-child(n+4) {
+        grid-column: span 3;
     }
 
     #panel-home .fdb-area-chart {
@@ -1317,6 +1325,15 @@
     font-size: 18px;
     color: var(--accent-gold-deep);
     font-variation-settings: 'FILL' 1;
+}
+
+#panel-lending .featured-scope {
+    margin-left: auto;
+    color: var(--color-on-surface-variant);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0;
+    white-space: nowrap;
 }
 
 #panel-lending .featured-grid {

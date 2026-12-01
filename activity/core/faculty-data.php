@@ -294,6 +294,9 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
                     $token = $item['bundle_claim_token'];
                     $claimGroups[$token]['ids'][] = (int)$item['id'];
                     $claimGroups[$token]['names'][$item['name']] = true;
+                    if ($item['status'] === 'Approved') {
+                        $claimGroups[$token]['approved_ids'][] = (int)$item['id'];
+                    }
                 }
                 // Group active (On Loan / Overdue) bundle items by batch_id
                 // so we can designate one leader Return QR per bundle.
@@ -345,7 +348,9 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
         }
 
         foreach ($claimGroups as &$claimGroup) {
-            $claimGroup['leader_id'] = min($claimGroup['ids']);
+            $claimGroup['leader_id'] = !empty($claimGroup['approved_ids'])
+                ? min($claimGroup['approved_ids'])
+                : 0;
             $claimGroup['count'] = count($claimGroup['ids']);
         }
         unset($claimGroup);
@@ -571,7 +576,7 @@ function fact_eq_action_slots(array $it, string $kind, string $status): array
 {
     $slots = ['claim' => '', 'return' => '', 'extend' => '', 'end' => ''];
 
-    // Claim QR: Approved and not yet physically collected (a bundle has one QR, on its first row)
+    // Claim QR: Approved and not yet physically collected (a bundle shows it on its first approved row)
     if ($status === 'Approved' && !empty($it['bundle_claim_leader']) && fact_s($it, 'bundle_claim_token') !== '') {
         $slots['claim'] = fact_action_btn('Claim QR', 'qr_code_2', [
             'action' => 'show-claim-qr', 'token' => fact_s($it, 'bundle_claim_token'),
@@ -766,7 +771,7 @@ function fact_eq_render_history_rows(array $d, string $rootUrl): string
  *
  * Rows that belong together are one entry, not several: a bundle is one entry (it has one Claim QR /
  * one Return QR), and all requests still waiting are one entry. Each entry points at the row that
- * carries the real button (the bundle's first row, same as the QR buttons).
+ * carries the real button (the first approved row for Claim QR, first active row for Return QR).
  *
  * @param array<string, mixed> $d result of fact_eq_load()
  * @return list<array<string, mixed>>

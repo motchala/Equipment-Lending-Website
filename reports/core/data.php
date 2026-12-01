@@ -125,7 +125,7 @@ function rpt_most_borrowed(mysqli $conn, ?string $from, ?string $to): array
 
     return rpt_envelope(
         'Most Borrowed Equipment', $from, $to,
-        ['Equipment', 'Total Item Borrowed', 'No. of Borrowers'],
+        ['Equipment', 'Borrowings', 'No. of Borrowers'],
         $rows
     );
 }
