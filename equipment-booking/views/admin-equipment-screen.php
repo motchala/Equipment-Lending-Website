@@ -684,6 +684,9 @@
                                     $lqty  = max(1, (int)($r['borrow_qty'] ?? 1));
                                     $ltype = ps_submitted_as_label($r['submitted_as'] ?? '');
                                     $lst   = $r['_state'];
+                                    $lrequested = !empty($r['request_date'])
+                                        ? new DateTimeImmutable((string)$r['request_date'], $eq_tz)
+                                        : null;
                                     $ldec  = $lst === 'returned'
                                         ? ($eq_loan_dec[(int)$r['id']]['returned'] ?? null)
                                         : ($eq_loan_dec[(int)$r['id']]['approved'] ?? null);
@@ -727,7 +730,7 @@
                                         data-batch-id="<?php echo htmlspecialchars((string)($r['batch_id'] ?? ''), ENT_QUOTES); ?>"
                                         data-status="<?php echo $lst === 'scheduled' ? 'Scheduled' : htmlspecialchars($r['status']); ?>"
                                         data-loan-state="<?php echo $lst; ?>"
-                                        data-submitted-ts="<?php echo !empty($r['request_date']) ? strtotime($r['request_date']) : 0; ?>"
+                                        data-submitted-ts="<?php echo $lrequested ? $lrequested->getTimestamp() : 0; ?>"
                                         data-due-ts="<?php echo (int)$r['_due_ts']; ?>"
                                         data-start-label="<?php echo htmlspecialchars($lstart_lbl); ?>"
                                         data-due-label="<?php echo htmlspecialchars($ldue_lbl); ?>"
@@ -743,7 +746,7 @@
                                         data-qty="<?php echo $lqty; ?>"
                                         data-instructor="<?php echo htmlspecialchars($r['instructor']); ?>"
                                         data-room="<?php echo htmlspecialchars($r['room']); ?>"
-                                        data-submitted="<?php echo date('M d, Y g:i A', strtotime($r['request_date'])); ?>"
+                                        data-submitted="<?php echo $lrequested ? htmlspecialchars($lrequested->format('M d, Y g:i A'), ENT_QUOTES) : ''; ?>"
                                         data-date-needed="<?php echo date('M d, Y', strtotime($r['borrow_date'])) . ($lbt !== '' ? ' · ' . $lbt : ''); ?>"
                                         data-return-date="<?php echo htmlspecialchars($r['return_date']); ?>"
                                         data-return-date-display="<?php echo date('M d, Y', strtotime($r['return_date'])); ?>"
@@ -796,8 +799,8 @@
                                         </td>
                                         <td data-col="col3">
                                             <?php if ($lst === 'waiting' || $lst === 'scheduled'): ?>
-                                                <div class="eq-when"><?php echo date('M d', strtotime($r['request_date'])); ?></div>
-                                                <div class="eq-cell-sub"><?php echo date('g:i A', strtotime($r['request_date'])); ?></div>
+                                                <div class="eq-when"><?php echo $lrequested ? $lrequested->format('M d') : '&mdash;'; ?></div>
+                                                <div class="eq-cell-sub"><?php echo $lrequested ? $lrequested->format('g:i A') : '&mdash;'; ?></div>
                                             <?php else: ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['borrow_date'])); ?></div>
                                                 <div class="eq-cell-sub"><?php echo $lbt !== '' ? $lbt : '&mdash;'; ?></div>
