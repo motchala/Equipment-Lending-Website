@@ -30,6 +30,9 @@ if (!isset($_SESSION['faculty_id'])) {
     echo json_encode(['ok' => false]);
     exit();
 }
+$faculty_id = (string)$_SESSION['faculty_id'];
+$faculty_name = (string)($_SESSION['faculty_name'] ?? '');
+session_write_close();
 
 date_default_timezone_set('Asia/Manila');
 
@@ -42,7 +45,7 @@ require_once __DIR__ . '/../core/faculty-stats.php';
 BookingSchedule::ensureSchema($conn);
 fact_eq_housekeeping($conn);
 
-$uid_safe = mysqli_real_escape_string($conn, (string)$_SESSION['faculty_id']);
+$uid_safe = mysqli_real_escape_string($conn, $faculty_id);
 
 // Loans (same query as dashboard/core/faculty-data.php)
 $requests_js  = [];
@@ -63,11 +66,11 @@ $stat_overdue  = $faculty_request_stats['overdue'];
 require __DIR__ . '/../../activity/core/faculty-reservations-data.php';
 
 // Unread notifications (the "Needs your attention" list counts them)
-$notifications = fnotif_build_list($conn, (string)$_SESSION['faculty_id']);
+$notifications = fnotif_build_list($conn, $faculty_id);
 $notif_count   = fnotif_count_unread($notifications);
 
 // Only read by the header part of the view, which the live refresh never swaps in
-$firstname       = explode(' ', trim((string)($_SESSION['faculty_name'] ?? '')))[0];
+$firstname       = explode(' ', trim($faculty_name))[0];
 $profile_pic_url = '';
 $initials        = strtoupper(mb_substr($firstname, 0, 1));
 $fac_boot_tab    = 'home';
