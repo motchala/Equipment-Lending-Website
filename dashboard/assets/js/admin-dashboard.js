@@ -7744,10 +7744,10 @@ function psSelectFmt(btn) {
                 if (!tr) return;
                 var d = tr.dataset;
                 if (returnId) returnId.value = d.id || '';
-                setReturnSummary(0, d.borrower);
-                setReturnSummary(1, d.idNumber);
-                setReturnSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setReturnSummary(3, d.dueLabel);
+                var borrowerDisplay = (d.submittedAs === 'student' && d.studentName) ? d.studentName + ' (via ' + d.borrower + ')' : d.borrower;
+                setReturnSummary(0, borrowerDisplay);
+                setReturnSummary(1, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
+                setReturnSummary(2, d.dueLabel);
                 if (returnCondition) returnCondition.selectedIndex = 0;
                 if (returnNotes) returnNotes.value = '';
             });
@@ -7819,10 +7819,10 @@ function psSelectFmt(btn) {
                 var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
                 var due = d.dueLabel || d.returnDateDisplay || 'the due date';
                 if (noticeId) noticeId.value = d.id || '';
-                setNoticeSummary(0, d.borrower);
-                setNoticeSummary(1, d.idNumber);
-                setNoticeSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setNoticeSummary(3, overdueBy);
+                var noticeBorrowerDisplay = (d.submittedAs === 'student' && d.studentName) ? d.studentName + ' (via ' + d.borrower + ')' : d.borrower;
+                setNoticeSummary(0, noticeBorrowerDisplay);
+                setNoticeSummary(1, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
+                setNoticeSummary(2, overdueBy);
 
                 // Show "notice already sent" warning banner inside the modal
                 var histAlert = document.getElementById('overdue-notice-history-alert');
