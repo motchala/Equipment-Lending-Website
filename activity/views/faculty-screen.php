@@ -133,7 +133,7 @@
                                     <th scope="col">Activity</th>
                                     <th scope="col">When</th>
                                     <th scope="col" class="fact-col-status">Status</th>
-                                    <th scope="col" class="fact-col-action">Action</th>
+
                                 </tr>
                             </thead>
                             <tbody id="factHistBody"><?php

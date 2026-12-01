@@ -766,7 +766,6 @@ function fact_eq_render_history_rows(array $d, string $rootUrl): string
             . '<td data-label="When"><span class="fact-when">' . fact_h($range) . '</span>'
             . ($when2 !== '' ? '<span class="fact-row-sub">' . fact_h($when2) . '</span>' : '') . '</td>'
             . '<td data-label="Status" class="fact-col-status">' . fact_status_chip($status) . '</td>'
-            . '<td data-label="Action" class="fact-col-action"></td>'
             . '</tr>';
     }
     return $html;

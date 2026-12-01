@@ -755,7 +755,6 @@ function fact_render_room_history_rows(array $d): string
             . '</div></div></td>'
             . '<td data-label="When"><span class="fact-when">' . fact_h($day) . '</span><span class="fact-row-sub">' . fact_h($times) . '</span></td>'
             . '<td data-label="Status" class="fact-col-status">' . fact_status_chip($status) . '</td>'
-            . '<td data-label="Action" class="fact-col-action">' . $action . '</td>'
             . '</tr>';
     }
     return $html;
