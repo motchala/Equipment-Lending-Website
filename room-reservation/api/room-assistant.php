@@ -1473,6 +1473,12 @@ $groq_context = stream_context_create([
     ],
 ]);
 
+// Release the session lock before the AI API call so concurrent requests
+// (e.g. the faculty clicking "Yes, book it" while the AI is responding) are
+// not blocked waiting for this session. The session data is already committed.
+// We re-acquire it after the API call to write back the assistant reply.
+session_write_close();
+
 $response    = @file_get_contents($groq_url, false, $groq_context);
 $curl_error  = ($response === false) ? 'file_get_contents failed' : '';
 $http_status = 0;
@@ -1525,6 +1531,11 @@ if ($reply === '') {
 }
 
 // ── 17. Extract intent signals ────────────────────────────────────────────────
+
+// Re-acquire the session to write slot state and chat history from the AI response.
+session_start();
+$slots        = &$_SESSION['ai_slots'];
+$chat_history = &$_SESSION['ai_chat_history'];
 
 // Extract CHIP_OPTIONS block from reply
 $chip_options  = [];
