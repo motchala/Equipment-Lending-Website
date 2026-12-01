@@ -767,7 +767,7 @@ html.rx-mobile #panel-home .fdb-btn--primary {
     box-shadow: 0 6px 16px rgba(128, 0, 0, .28) !important;
 }
 
-/* The four stat cards become ONE card */
+/* The five stat cards become ONE card */
 html.rx-mobile #panel-home .fdb-kpis {
     display: grid !important;
     grid-template-columns: 1fr 1fr !important;

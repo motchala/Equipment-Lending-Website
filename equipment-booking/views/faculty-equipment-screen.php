@@ -14,10 +14,9 @@
 
                     <!-- ── Featured Section ────────────────────────────────── -->
                     <?php
-                    // Featured = the 2 most-borrowed items overall (that are still
-                    // available to request). "Borrowed" counts requests that were
-                    // actually granted — Approved, Overdue, or Returned — not ones
-                    // still pending or that got declined.
+                    // Featured = the 2 most-borrowed items overall that are still
+                    // available to request. Count one borrowing per request that is
+                    // currently on loan, overdue, or returned.
                     mysqli_data_seek($inventory_result, 0);
                     $all_items = [];
                     while ($row = mysqli_fetch_assoc($inventory_result)) $all_items[] = $row;
@@ -26,7 +25,7 @@
                     $borrow_count_res = mysqli_query(
                         $conn,
                         "SELECT equipment_name, COUNT(*) as cnt FROM tbl_requests
-                         WHERE status IN ('Approved','Overdue','Returned')
+                         WHERE status IN ('On Loan','Overdue','Returned')
                          GROUP BY equipment_name"
                     );
                     if ($borrow_count_res) {
@@ -86,6 +85,7 @@
                             <div class="featured-label">
                                 <span class="material-symbols-outlined" style="font-variation-settings:'FILL' 1">local_fire_department</span>
                                 Most Borrowed
+                                <span class="featured-scope">All-time · all faculty</span>
                             </div>
                             <div class="featured-grid">
                                 <!-- Hero Featured -->
@@ -136,7 +136,7 @@
                                                 <span class="stock-badge stock-popular"
                                                     style="position:absolute;top:10px;right:10px;margin-bottom:0;z-index:2;background:rgba(255,255,255,.85);backdrop-filter:blur(4px);">
                                                     <span class="material-symbols-outlined" style="font-size:12px;">local_fire_department</span>
-                                                    <?php echo $secBorrowCount; ?>&times;
+                                                    Borrowed <?php echo $secBorrowCount; ?>&times;
                                                 </span>
                                             <?php endif; ?>
                                         </div>
