@@ -444,6 +444,10 @@
     let _anBusy = 0;             // in-flight bulk requests (polling pauses while > 0)
     const _anSelected = new Set();
 
+    function _anIsUnread(notification) {
+        return notification.is_read !== true && notification.is_read !== 1 && notification.is_read !== '1';
+    }
+
     function _getUnreadCount() {
         return document.querySelectorAll('#notifList .notif-item.unread').length;
     }
@@ -476,15 +480,6 @@
         });
     }
 
-    function _notifPost(url, key) {
-        const body = new URLSearchParams();
-        if (key) body.set('key', key);
-        body.set('csrf_token', getCsrfToken());
-        return fetch(url, { method: 'POST', body })
-            .then(r => r.json())
-            .catch(() => null);
-    }
-
     /* Cheap, local recount of the filter-pill numbers (no network round-trip).
        Called after any local action (read / unread / delete / mark-all-read) and
        after every poll, so the numbers never lag behind what is in the list.
@@ -500,14 +495,14 @@
         const bar = document.getElementById('notifFilterChips');
         if (!bar) return;
         const muted = _anMutedCats();
-        const counts = { all: 0, unread: 0, request: 0, overdue: 0, room: 0, system: 0 };
+        const counts = { all: 0, unread: 0, request: 0, overdue: 0, room: 0 };
         document.querySelectorAll('#notifList .notif-item[data-notif-key]:not(.notif-removing)').forEach(item => {
             if (muted.indexOf(item.dataset.cat) !== -1) return;
             counts.all++;
             if (item.classList.contains('unread')) counts.unread++;
             if (counts.hasOwnProperty(item.dataset.cat)) counts[item.dataset.cat]++;
         });
-        const labels = { all: 'All', unread: 'Unread', request: 'Requests', overdue: 'Overdue', room: 'Facilities', system: 'System' };
+        const labels = { all: 'All', unread: 'Unread', request: 'Requests', overdue: 'Overdue', room: 'Facilities' };
         Object.keys(labels).forEach(cat => {
             const chip = bar.querySelector('.rq-filter-chip[data-notif-filter="' + cat + '"]');
             if (chip) chip.innerHTML = _esc(labels[cat]) + (counts[cat] > 0 ? ' <span class="notif-chip-count">' + counts[cat] + '</span>' : '');
@@ -517,34 +512,13 @@
 
     function _markCardRead(card) {
         if (!card.classList.contains('unread')) return;
-        _anApplyReadState(card, true);   // class + dot + the "Mark as read/unread" button label
-        _updateBadges(_getUnreadCount());
-        _updateChipCounts();
         const key = card.dataset.notifKey;
-        if (key) _notifPost('notifications/api/notif-mark-read.php', key);
+        if (key) _anSetRead([key], true);
     }
 
     function _deleteCard(card) {
         const key = card.dataset.notifKey;
-        const wasUnread = card.classList.contains('unread');
-        _anSelected.delete(key);
-        card.classList.add('notif-removing');
-        setTimeout(() => {
-            const group = card.previousElementSibling && card.previousElementSibling.classList.contains('notif-group-label')
-                ? card.previousElementSibling : null;
-            card.remove();
-            // If that was the last card in its group, drop the now-empty group label too.
-            if (group) {
-                const next = group.nextElementSibling;
-                if (!next || !next.classList.contains('notif-item')) group.remove();
-            }
-            if (!document.querySelector('#notifList .notif-item')) _showEmptyState();
-            _updateChipCounts();
-        }, 220);
-        _updateChipCounts();
-        if (wasUnread) _updateBadges(Math.max(0, _getUnreadCount() - 1));
-        if (key) _notifPost('notifications/api/notif-delete.php', key);
-        showToast('Notification deleted.');
+        if (key) _anDelete([key]);
     }
 
     function _showEmptyState() {
@@ -721,12 +695,9 @@
     }
 
     function markAllRead() {
-        document.querySelectorAll('#notifList .notif-item.unread').forEach(item => _anApplyReadState(item, true));
-        _updateBadges(0);
-        _updateChipCounts();
-        _anReapplyFilter();
-        _notifPost('notifications/api/notif-mark-all-read.php');
-        showToast('All notifications marked as read.');
+        const keys = _anCards().filter(card => card.classList.contains('unread')).map(card => card.dataset.notifKey);
+        if (!keys.length) { showToast('You\u2019re all caught up.'); return; }
+        _anSetRead(keys, true).then(ok => { if (ok) showToast('All notifications marked as read.'); });
     }
 
     /* ▼ NOTIF-SELECT-BEGIN ───────────────────────────────────────────────────
@@ -817,6 +788,12 @@
                 return true;
             })
             .catch(() => {
+                doomed.forEach(card => {
+                    if (card._notifRemoveTimer) clearTimeout(card._notifRemoveTimer);
+                    card._notifRemoveTimer = null;
+                    card.classList.remove('notif-removing');
+                });
+                _updateChipCounts();
                 showToast('Could not delete. Please try again.');
                 _notifPoll();
                 return false;
@@ -907,7 +884,7 @@
             const lbl = document.getElementById('notifSelectLbl');
             if (lbl) lbl.textContent = _anSelectMode ? 'Done' : 'Select';
             const ic = selectBtn.querySelector('.material-symbols-outlined');
-            if (ic) ic.textContent = _anSelectMode ? 'close' : 'checklist';
+            if (ic) ic.textContent = _anSelectMode ? 'close' : 'select_all';
         }
         const delAll = document.getElementById('notifDeleteAllBtn');
         if (delAll) {
@@ -1013,7 +990,8 @@
        badges; never disturbs a card the admin has expanded. ── */
     function _buildNotifCardEl(n) {
         const wrap = document.createElement('div');
-        wrap.className = 'notif-item notif-card notif-fresh' + (n.urgent ? ' notif-urgent' : '') + (n.is_read ? '' : ' unread');
+        const unread = _anIsUnread(n);
+        wrap.className = 'notif-item notif-card notif-fresh' + (n.urgent ? ' notif-urgent' : '') + (unread ? ' unread' : '');
         wrap.dataset.cat = n.cat;
         wrap.dataset.notifKey = n.key;
         wrap.dataset.notifSig = n.sig || '';
@@ -1042,7 +1020,7 @@
             '<div class="notif-card-detail"><div class="ps-detail-grid">' + detailRows + '</div>' +
             '<div class="notif-card-actions">' +
             '<button type="button" class="ps-btn ps-btn--primary ps-btn--sm" data-notif-goto><span class="material-symbols-outlined">visibility</span>' + _esc(n.view_label) + '</button>' +
-            '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-toggle-read-btn" data-notif-toggle-read><span class="material-symbols-outlined">' + (n.is_read ? 'mark_email_unread' : 'drafts') + '</span><span data-notif-toggle-label>' + (n.is_read ? 'Mark as unread' : 'Mark as read') + '</span></button>' +
+            '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-toggle-read-btn" data-notif-toggle-read><span class="material-symbols-outlined">' + (unread ? 'drafts' : 'mark_email_unread') + '</span><span data-notif-toggle-label>' + (unread ? 'Mark as read' : 'Mark as unread') + '</span></button>' +
             '<button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-delete-btn" data-notif-delete title="Delete notification"><span class="material-symbols-outlined">delete</span>Delete</button>' +
             '</div></div>';
         return wrap;
@@ -1106,6 +1084,12 @@
                         div.insertAdjacentElement('afterend', el);
                     }
                 });
+                data.notifications.forEach(n => {
+                    const card = list.querySelector('.notif-item[data-notif-key="' + n.key + '"]');
+                    if (!card || card.classList.contains('notif-removing')) return;
+                    const unread = _anIsUnread(n);
+                    if (card.classList.contains('unread') !== unread) _anApplyReadState(card, !unread);
+                });
                 _syncFilterChips(data.notifications);
                 if (addedAny) {
                     const empty = document.getElementById('notifEmptyState');
@@ -1122,7 +1106,8 @@
 
     function _deleteCardSilent(card) {
         card.classList.add('notif-removing');
-        setTimeout(() => {
+        card._notifRemoveTimer = setTimeout(() => {
+            card._notifRemoveTimer = null;
             const group = card.previousElementSibling && card.previousElementSibling.classList.contains('notif-group-label')
                 ? card.previousElementSibling : null;
             card.remove();

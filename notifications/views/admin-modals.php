@@ -37,7 +37,6 @@
                     'request' => ['Requests', $notif_cat_counts['request']],
                     'overdue' => ['Overdue',  $notif_cat_counts['overdue']],
                     'room'    => ['Facilities',    $notif_cat_counts['room']],
-                    'system'  => ['System',   $notif_cat_counts['system']],
                 ];
                 foreach ($anotif_pills as $pill_key => [$pill_label, $pill_n]): ?>
                     <button type="button" class="rq-filter-chip<?php echo $pill_key === 'all' ? ' active' : ''; ?>" data-notif-filter="<?php echo $pill_key; ?>"><?php echo $pill_label; ?><?php echo (int)$pill_n > 0 ? ' <span class="notif-chip-count">' . (int)$pill_n . '</span>' : ''; ?></button>
@@ -156,15 +155,15 @@
                 </div>
 
                 <div class="anotif-footer-main">
-                    <button type="button" class="ps-btn ps-btn--ghost ps-btn--sm" data-action="mark-all-read" <?php echo $notif_unread === 0 ? ' disabled' : ''; ?>>
-                        <span class="material-symbols-outlined">done_all</span> Mark all as read
+                    <button type="button" class="ps-btn ps-btn--ghost ps-btn--sm notif-footer-mark-all" data-action="mark-all-read" <?php echo $notif_unread === 0 ? ' disabled' : ''; ?>>
+                        <span class="material-symbols-outlined" aria-hidden="true">mark_email_read</span> Mark all as read
                     </button>
                     <div class="anotif-footer-right">
                         <button type="button" class="ps-btn ps-btn--ghost ps-btn--sm anotif-danger" id="notifDeleteAllBtn" data-nbar="delete-all" hidden>
                             <span class="material-symbols-outlined">delete_sweep</span> Delete all
                         </button>
-                        <button type="button" class="ps-btn ps-btn--primary ps-btn--sm" id="notifSelectBtn" data-nbar="select" aria-pressed="false" <?php echo empty($notifications) ? ' disabled' : ''; ?>>
-                            <span class="material-symbols-outlined">checklist</span> <span id="notifSelectLbl">Select</span>
+                        <button type="button" class="ps-btn ps-btn--primary ps-btn--sm notif-footer-select" id="notifSelectBtn" data-nbar="select" aria-pressed="false" <?php echo empty($notifications) ? ' disabled' : ''; ?>>
+                            <span class="material-symbols-outlined" aria-hidden="true">select_all</span> <span id="notifSelectLbl">Select</span>
                         </button>
                     </div>
                 </div>

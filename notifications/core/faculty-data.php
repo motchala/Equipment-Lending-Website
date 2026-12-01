@@ -22,6 +22,7 @@
  *   tbl_room_issues         → issue received / resolved / dismissed
  *   tbl_users               → recent password change
  *   tbl_login_attempts      → failed sign-in attempts on the account
+ *   tbl_faculty_admin_notice → admin notices (overdue alerts only while the linked loan remains overdue)
  *   fnotif_static_notices() → fixed System notices every faculty account gets
  *
  * Every source is optional: if a table/column hasn't been migrated yet, or a
@@ -1217,10 +1218,12 @@ if (!function_exists('fnotif_build_list')) {
         try {
             fnotif_ensure_admin_notice_table($conn);
             $stmt = $conn->prepare(
-                'SELECT id, request_id, admin_name, title, message, created_at
-                   FROM tbl_faculty_admin_notice
-                  WHERE faculty_id = ?
-                  ORDER BY created_at DESC
+                'SELECT n.id, n.request_id, n.admin_name, n.title, n.message, n.created_at,
+                        r.status AS request_status
+                   FROM tbl_faculty_admin_notice n
+                   LEFT JOIN tbl_requests r ON r.id = n.request_id
+                  WHERE n.faculty_id = ?
+                  ORDER BY n.created_at DESC
                   LIMIT 100'
             );
             if ($stmt) {
@@ -1228,14 +1231,21 @@ if (!function_exists('fnotif_build_list')) {
                 $stmt->execute();
                 $res = $stmt->get_result();
                 while ($notice = $res->fetch_assoc()) {
+                    $title = (string)$notice['title'];
+                    $isOverdueNotice = strpos($title, 'Immediate Return Required: ') === 0;
+                    if ($isOverdueNotice && (string)($notice['request_status'] ?? '') !== 'Overdue') {
+                        continue;
+                    }
+                    $noticeCategory = $isOverdueNotice ? 'overdue' : 'borrow';
                     $sentTs = fnotif_db_timestamp($conn, $notice['created_at'] ?? null, $now);
                     $add([
                         'key'        => 'adminnotice-' . (int)$notice['id'],
-                        'cat'        => 'overdue',
-                        'icon'       => 'priority_high',
-                        'icon_class' => 'ni-overdue',
-                        'urgent'     => true,
-                        'title'      => (string)$notice['title'],
+                        'cat'        => $noticeCategory,
+                        'pref_family' => $isOverdueNotice ? 'overdue' : 'equipment',
+                        'icon'       => $isOverdueNotice ? 'priority_high' : 'campaign',
+                        'icon_class' => $isOverdueNotice ? 'ni-overdue' : 'ni-alert',
+                        'urgent'     => $isOverdueNotice,
+                        'title'      => $title,
                         'body'       => $e((string)$notice['message']),
                         'ts'         => $sentTs,
                         'time_label' => 'Admin notice',
@@ -1302,7 +1312,7 @@ if (!function_exists('fnotif_build_list')) {
         $items = array_slice($items, 0, $FEED_LIMIT);
 
         // Internal flag — clients only ever receive live, non-deleted items.
-        foreach ($items as &$i) unset($i['is_deleted'], $i['batch'], $i['due'], $i['unit'], $i['short'], $i['merge']);
+        foreach ($items as &$i) unset($i['is_deleted'], $i['batch'], $i['due'], $i['unit'], $i['short'], $i['merge'], $i['pref_family']);
         unset($i);
 
         return $items;
