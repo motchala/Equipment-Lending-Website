@@ -11647,14 +11647,46 @@ body .side-nav .side-nav-user .side-nav-user-name {
 }
 
 .fact-item.is-bundle {
-    border-left: 3px solid #800000;
+    border-left: 3px solid var(--color-primary, #800000);
     padding-left: calc(1rem - 3px);
+    background: color-mix(in srgb, var(--color-primary, #800000) 4%, var(--color-surface, #fff));
+    position: relative;
+}
+
+/* Top item in a bundle group: rounded top corners, top border */
+.fact-item.is-bundle:not(.is-bundle + .is-bundle) {
+    border-top: 1px solid color-mix(in srgb, var(--color-primary, #800000) 25%, transparent);
+    border-radius: 10px 10px 0 0;
+    margin-top: 6px;
+}
+
+/* Middle and bottom items: no top border (previous item provides it) */
+.fact-item.is-bundle + .fact-item.is-bundle {
+    border-top: 1px solid color-mix(in srgb, var(--color-primary, #800000) 12%, transparent);
+    margin-top: 0;
+}
+
+/* Bottom item: rounded bottom corners, bottom border */
+.fact-item.is-bundle:not(:has(+ .fact-item.is-bundle)) {
+    border-bottom: 1px solid color-mix(in srgb, var(--color-primary, #800000) 25%, transparent);
+    border-radius: 0 0 10px 10px;
+    margin-bottom: 6px;
+}
+
+/* Single-item bundle (edge case): fully rounded */
+.fact-item.is-bundle:not(.is-bundle + .is-bundle):not(:has(+ .fact-item.is-bundle)) {
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--color-primary, #800000) 25%, transparent);
+    margin: 6px 0;
+}
+
+/* Remove the standard row divider between bundle siblings — the group border handles separation */
+.fact-item.is-bundle + .fact-item.is-bundle {
+    border-top-color: color-mix(in srgb, var(--color-primary, #800000) 12%, transparent) !important;
 }
 
 .fact-item.is-bundle .fact-item-sub::before {
-    content: '⬡ ';
-    color: #800000;
-    font-size: .75rem;
+    content: '';
 }
 
 
@@ -11665,6 +11697,11 @@ body .side-nav .side-nav-user .side-nav-user-name {
 
 #panel-activity .fact-item:not(.is-paged-out)~.fact-item:not(.is-paged-out) {
     border-top: 1px solid color-mix(in srgb, var(--color-outline-variant) 60%, transparent);
+}
+
+/* Bundle siblings manage their own top border — suppress the generic divider between them */
+#panel-activity .fact-item.is-bundle + .fact-item.is-bundle {
+    border-top-color: color-mix(in srgb, var(--color-primary, #800000) 12%, transparent) !important;
 }
 
 #panel-activity .fact-item-main {
