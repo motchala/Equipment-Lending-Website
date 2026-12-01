@@ -101,6 +101,12 @@
     let _notifToastActive = false;
     let _notifConnectionIssue = '';
     let _notifPolling = false;
+    // Seed from the server-rendered feed and retain keys for this page session.
+    const _notifToastSeenKeys = new Set(
+        Array.from(document.querySelectorAll('#notifList .notif-item[data-notif-key]'))
+            .map(card => card.dataset.notifKey)
+            .filter(Boolean)
+    );
 
     function _anQueueNotificationToasts(notifications) {
         notifications.forEach(n => {
@@ -1181,7 +1187,12 @@
 
                 // Add cards for genuinely new notifications, newest group-appropriate spot.
                 const existingKeys = new Set(Array.from(list.querySelectorAll('.notif-item[data-notif-key]')).map(c => c.dataset.notifKey));
-                const newNotifications = data.notifications.filter(n => !existingKeys.has(n.key));
+                const newNotifications = [];
+                data.notifications.forEach(n => {
+                    if (!n || !n.key) return;
+                    if (!_notifToastSeenKeys.has(n.key)) newNotifications.push(n);
+                    _notifToastSeenKeys.add(n.key);
+                });
                 data.notifications.forEach(n => {
                     if (existingKeys.has(n.key)) return;
                     addedAny = true;
