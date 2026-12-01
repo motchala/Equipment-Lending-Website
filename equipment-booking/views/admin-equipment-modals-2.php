@@ -305,13 +305,17 @@
             </button>
         </div>
         <div class="ps-modal-body">
-            <p class="ps-form-hint" style="margin-top:0">This borrower requested several items together. Do you want to approve all of the items below at once?</p>
-            <div class="ps-req-summary" id="eq-bundle-choice-items"></div>
+            <p class="ps-form-hint eqbc-hint">This borrower requested these items together as a bundle. Approve all at once, or review each one individually.</p>
+            <ul class="eqbc-item-list" id="eq-bundle-choice-items"></ul>
         </div>
-        <div class="ps-modal-foot">
-            <button class="ps-btn ps-btn--ghost" type="button" id="eq-bundle-choice-no">No, approve individually</button>
-            <button class="ps-btn ps-btn--success" type="button" id="eq-bundle-choice-yes">
-                <span class="material-symbols-outlined">done_all</span> Yes, approve all
+        <div class="ps-modal-foot eqbc-foot">
+            <button class="ps-btn ps-btn--ghost eqbc-btn-individual" type="button" id="eq-bundle-choice-no">
+                <span class="material-symbols-outlined">list</span>
+                Review individually
+            </button>
+            <button class="ps-btn ps-btn--success eqbc-btn-all" type="button" id="eq-bundle-choice-yes">
+                <span class="material-symbols-outlined">done_all</span>
+                Approve all
             </button>
         </div>
     </div>

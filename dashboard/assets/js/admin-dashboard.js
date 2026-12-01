@@ -5122,17 +5122,17 @@
                 if (typeof psCloseModal === 'function') psCloseModal('ps-loan-drawer');   // one screen at a time
                 choiceItems.textContent = '';
                 items.forEach(function (item) {
-                    var line = document.createElement('div');
-                    line.className = 'ps-req-sum-row';
+                    var li = document.createElement('li');
+                    li.className = 'eqbc-item';
                     var name = document.createElement('span');
-                    name.className = 'ps-rsl';
+                    name.className = 'eqbc-item-name';
                     name.textContent = item.dataset.equipment || 'Equipment';
                     var qty = document.createElement('span');
-                    qty.className = 'ps-rsv';
-                    qty.textContent = '\u00d7 ' + (item.dataset.qty || '1');
-                    line.appendChild(name);
-                    line.appendChild(qty);
-                    choiceItems.appendChild(line);
+                    qty.className = 'eqbc-item-qty';
+                    qty.textContent = '\u00d7' + (item.dataset.qty || '1');
+                    li.appendChild(name);
+                    li.appendChild(qty);
+                    choiceItems.appendChild(li);
                 });
                 if (typeof psOpenModal === 'function') psOpenModal('eq-bundle-choice-modal');
             }, true);

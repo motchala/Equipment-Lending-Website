@@ -181,6 +181,26 @@
                     </div>
                 </div>
 
+                <!-- ── Cancel request confirmation dialog ── -->
+                <div class="fact-modal" id="factCancelModal" hidden>
+                    <div class="fact-modal-card" role="dialog" aria-modal="true" aria-labelledby="factCancelTitle">
+                        <header class="fact-modal-head">
+                            <h3 class="fact-modal-title" id="factCancelTitle">Cancel request</h3>
+                            <button type="button" class="fact-modal-close" id="factCancelClose" aria-label="Close">
+                                <span class="material-symbols-outlined" aria-hidden="true">close</span>
+                            </button>
+                        </header>
+                        <div class="fact-modal-body">
+                            <p id="factCancelMsg" style="margin:0;line-height:1.5"></p>
+                            <p style="margin:0.75rem 0 0;font-size:0.8125rem;color:var(--color-secondary)">This cannot be undone.</p>
+                        </div>
+                        <footer class="fact-modal-foot">
+                            <button type="button" class="fact-modal-btn" id="factCancelDismiss">Keep request</button>
+                            <button type="button" class="fact-modal-btn is-danger" id="factCancelConfirm">Yes, cancel</button>
+                        </footer>
+                    </div>
+                </div>
+
             </div><!-- /panel-activity -->
 
             <!-- ── AI Support Hub ──────────────────────────────────────────── -->

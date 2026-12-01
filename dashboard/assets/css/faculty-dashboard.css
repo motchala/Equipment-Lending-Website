@@ -12466,6 +12466,17 @@ body .side-nav .side-nav-user .side-nav-user-name {
     border-color: var(--color-primary);
 }
 
+.fact-modal-btn.is-danger {
+    color: #fff;
+    background: var(--danger, #c0392b);
+    border-color: var(--danger, #c0392b);
+}
+
+.fact-modal-btn.is-danger:hover:not(:disabled) {
+    background: #a93226;
+    border-color: #a93226;
+}
+
 .fact-modal-btn:disabled {
     opacity: 0.5;
     cursor: not-allowed;
