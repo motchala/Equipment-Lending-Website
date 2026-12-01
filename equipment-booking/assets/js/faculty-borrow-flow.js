@@ -475,7 +475,7 @@
         wrap.hidden = !later;
         var req = rules().letterRequired, opt = wrap.querySelector('.bm-opt'), hint = wrap.querySelector('.bm-hint');
         if (opt) opt.textContent = req ? 'Required' : 'Recommended';
-        if (hint) hint.textContent = req ? 'Required for bookings on a later date.' : 'Recommended for bookings on a later date. You can still submit without one.';
+        if (hint) hint.textContent = req ? 'Required for future bookings.' : 'Optional, but recommended for future bookings.';
         if (!later && file && file.value) { file.value = ''; if (typeof window.syncBorrowDrops === 'function') window.syncBorrowDrops(); }
     }
 
@@ -502,20 +502,6 @@
     /* ---- live check: item availability + which rooms are taken ---------- */
     var avail = { rooms: null, tok: 0, rtok: 0 };   /* rooms: { reserved:Set, mine:Set, info:{} } for the current window */
 
-    /* "Points used": the faculty member's shared allowance (different items + students authorized) for the
-       chosen day, including what this request adds. The server sends it with every availability check. */
-    function setPoints(p) {
-        var el = $('bfPoints'); if (!el) return;
-        if (!p || !(p.points_max > 0)) { el.hidden = true; el.innerHTML = ''; el.className = 'bm-points'; return; }
-        var items = p.own_held + p.own_new;
-        var detail = 'Items ' + items + ' of ' + p.own_max + (p.own_new ? ' (' + p.own_new + ' in this request)' : '') +
-            ' \u00b7 Students ' + p.students + ' of ' + p.students_max;
-        el.hidden = false;
-        el.className = 'bm-points' + (p.points_used >= p.points_max ? ' full' : '');
-        el.innerHTML = icon('stars') + '<span><strong>' + esc(p.points_used + ' of ' + p.points_max) + ' points used</strong> on ' +
-            esc(p.day) + '<small>' + esc(detail) + '</small></span>';
-    }
-
     function setAvail(msg, cls) {
         var el = $('bfAvail'); if (!el) return;
         el.textContent = msg || ''; el.className = 'bm-avail' + (cls ? ' ' + cls : '');
@@ -528,7 +514,7 @@
         mstate.mode = w ? w.mode : modeNow();
         if (!w) {
             if (sum) { sum.innerHTML = ''; sum.classList.remove('has'); }
-            setAvail('', ''); setPoints(null); mstate.ok = null; avail.rooms = null; mstate.lastQuery = '';
+            setAvail('', ''); mstate.ok = null; avail.rooms = null; mstate.lastQuery = '';
             clampRoomIfTaken();
             return;
         }
@@ -552,15 +538,14 @@
             .then(function (r) { return r.json(); })
             .then(function (j) {
                 if (token !== avail.tok) return;
-                if (!j || j.ok !== true) { setPoints(null); mstate.ok = false; setAvail((j && j.error) || 'That schedule is not allowed.', 'bad'); return; }
+                if (!j || j.ok !== true) { mstate.ok = false; setAvail((j && j.error) || 'That schedule is not allowed.', 'bad'); return; }
                 var bad = (j.results || []).filter(function (x) { return !x.ok; });
                 mstate.ok = bad.length === 0;
                 if (!bad.length) setAvail(order.length > 1 ? 'All items are available for that time.' : ((j.results[0] || {}).message || ''), 'ok');
                 else setAvail(bad.slice(0, 2).map(function (x) { return (order.length > 1 ? x.name + ': ' : '') + x.message; }).join(' '), 'bad');
-                setPoints(j.points);
                 if (j.rooms) applyRooms(j.rooms);
             })
-            .catch(function () { if (token === avail.tok) { mstate.ok = null; setAvail('', ''); setPoints(null); } });
+            .catch(function () { if (token === avail.tok) { mstate.ok = null; setAvail('', ''); } });
     }
     function applyRooms(rooms) {
         var toSet = function (a) { return new Set((a || []).map(Number)); };
@@ -998,7 +983,7 @@
         var fac = document.querySelector('input[name="bf_collector_type"][value="faculty"]'); if (fac) fac.checked = true;
         var n = $('bfStudentName'); if (n) n.value = '';
         var sf = $('bfStudentFields'); if (sf) sf.hidden = true;
-        setError(''); setAvail('', ''); setPoints(null); mstate.ok = null; avail.rooms = null;
+        setError(''); setAvail('', ''); mstate.ok = null; avail.rooms = null;
     }
 
     /* ══════════════════════════════════════════════════════════
