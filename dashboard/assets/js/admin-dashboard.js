@@ -1393,9 +1393,14 @@
              stock status                 - the Stock column pill  ("in stock", "low stock", "no stock", "out of stock")
              stock number                 - the quantity            (0, 5, or <3  <=2  >5  >=10  =4)
            so "low stock", "for repair", "projector good" or "cables no stock" all narrow the list.
-           Stock status follows the pill in the Stock column: 0 = No stock, 1-2 = Low stock, 3+ = In stock
+           Stock status follows the pill in the Stock column: 0 = No stock, 1 up to the Low-stock warning = Low stock, above it = In stock
            (same rule as admin-equipment-screen.php / admin-equipment-fragment.php). */
-        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= 2 ? 'low stock' : 'in stock'); }
+        function lowStockLimit() {   /* Settings → Arbitration → Low-stock warning, put on the table by the server */
+            const t = document.getElementById('inv-list-table');
+            const n = t ? parseInt(t.dataset.lowStock, 10) : NaN;
+            return isNaN(n) ? 2 : n;
+        }
+        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= lowStockLimit() ? 'low stock' : 'in stock'); }
 
         const STATUS_PHRASES = [
             ['out of stock', 'no stock'], ['out-of-stock', 'no stock'],
@@ -7599,9 +7604,6 @@ function psSelectFmt(btn) {
                 setReturnSummary(3, d.dueLabel);
                 if (returnCondition) returnCondition.selectedIndex = 0;
                 if (returnNotes) returnNotes.value = '';
-                /* clear any leftover bundle warning from a previous submission */
-                var prevBanner = document.getElementById('manual-return-bundle-banner');
-                if (prevBanner) prevBanner.style.display = 'none';
             });
 
             var returnBusy = false;
@@ -7625,49 +7627,14 @@ function psSelectFmt(btn) {
                 postAjax('equipment-booking/api/manual-return.php', new FormData(returnForm))
                     .then(function (res) {
                         if (res.ok && res.data.status === 'success') {
-                            var remaining = (res.data.bundle_remaining || 0);
-                            if (remaining > 0) {
-                                /* Bundle: keep the modal open and show a warning banner */
-                                var bannerEl = document.getElementById('manual-return-bundle-banner');
-                                if (!bannerEl) {
-                                    bannerEl = document.createElement('div');
-                                    bannerEl.id = 'manual-return-bundle-banner';
-                                    bannerEl.style.cssText = 'margin:0 0 .75rem;padding:.7rem .9rem;border-radius:8px;background:#fff3cd;border:1px solid #ffc107;color:#856404;font-size:12.5px;display:flex;align-items:flex-start;gap:.5rem;';
-                                    var icon = document.createElement('span');
-                                    icon.className = 'material-symbols-outlined';
-                                    icon.style.cssText = 'font-size:16px;line-height:1.4;flex-shrink:0;';
-                                    icon.textContent = 'warning';
-                                    bannerEl.appendChild(icon);
-                                    var txt = document.createElement('span');
-                                    txt.id = 'manual-return-bundle-banner-text';
-                                    bannerEl.appendChild(txt);
-                                    var body = returnModal ? returnModal.querySelector('.ps-modal-body') : null;
-                                    if (body) body.insertBefore(bannerEl, body.firstChild);
-                                }
-                                var txtEl = document.getElementById('manual-return-bundle-banner-text');
-                                if (txtEl) {
-                                    txtEl.textContent = 'This item is part of a bundle. ' + remaining + ' other item' + (remaining === 1 ? '' : 's') + ' in this bundle ' + (remaining === 1 ? 'is' : 'are') + ' still on loan \u2014 return ' + (remaining === 1 ? 'it' : 'them') + ' separately.';
-                                }
-                                bannerEl.style.display = 'flex';
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            } else {
-                                /* Single item or last item in bundle: close modal as before */
-                                var bannerEl2 = document.getElementById('manual-return-bundle-banner');
-                                if (bannerEl2) bannerEl2.style.display = 'none';
-                                if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                /* the returned units are back in stock: refresh the Catalog numbers too */
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            }
+                            if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
+                            toast('Manual return recorded.');
+                            var row = loanRow(id);
+                            if (row) markRowReturned(row, res.data);
+                            if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
+                            afterLoanChange();
+                            /* the returned units are back in stock: refresh the Catalog numbers too */
+                            if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
                         } else {
                             toast(res.data.message || 'Could not record the return. Please try again.');
                         }

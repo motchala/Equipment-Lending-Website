@@ -37,7 +37,7 @@ declare(strict_types=1);
  *               member submitted it and it is returned the same day, the whole cart is approved
  *               automatically whatever the stock-health / already-booked rules above say about its items.
  *               Only the rules that make a request impossible still apply: an item that cannot be done at
- *               all is declined on its own, and the borrowing limits (at most 3 items at a time, overdue,
+ *               all is declined on its own, and the borrowing limits (Settings → Arbitration: different items and students, overdue,
  *               duplicates, ...) are still enforced by ArbitrationEngine. A cart that runs for more than
  *               one day (a 2 or 3 day loan) is never an exception: like a single item, it waits for an
  *               admin. So does a cart a student submitted;

@@ -28,6 +28,10 @@ ps_pseudo_cron_tick($conn);
 
 $today = date('Y-m-d');
 
+// Low-stock limit from Settings → Arbitration (same number the Equipment screen, Dashboard and bell use)
+require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+$low_stock_t = (int)ArbitrationConfig::get($conn, 'low_stock_threshold');
+
 // -- Status housekeeping (one shared routine, see core/request-decision.php) ----
 // The tick above already declined undecided requests past their deadline (12:01 AM on the
 // borrow date). This marks loans that are out and past their return time as Overdue, closes
@@ -43,7 +47,7 @@ foreach (
         'declined'  => "SELECT COUNT(*) c FROM tbl_requests WHERE status='Declined' AND COALESCE(arbitration_rule,'')='override'",
         'overdue'   => "SELECT COUNT(*) c FROM tbl_requests WHERE status='Overdue'",
         'inv_total' => "SELECT COUNT(*) c FROM tbl_inventory WHERE is_archived=0",
-        'inv_low'   => "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity<=2 AND is_archived=0",
+        'inv_low'   => "SELECT COUNT(*) c FROM tbl_inventory WHERE quantity>0 AND quantity<=" . $low_stock_t . " AND is_archived=0",
         'total_req' => "SELECT COUNT(*) c FROM tbl_requests WHERE NOT (status='Declined' AND COALESCE(arbitration_rule,'')<>'override') AND status <> 'Cancelled'",
     ] as $key => $sql
 ) {

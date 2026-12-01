@@ -6,6 +6,9 @@ if (($_GET['fragment'] ?? '') === 'inventory-tbody') {
     header('Content-Type: application/json');
     header('Cache-Control: no-store');
 
+    require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+    $inv_low_threshold = (int)ArbitrationConfig::get($conn, 'low_stock_threshold');   // Settings → Arbitration → Low-stock warning
+
     $inv_rows = [];
     $inv_result = $conn->query("SELECT * FROM tbl_inventory WHERE is_archived = 0 ORDER BY created_at DESC");
     if ($inv_result) {
@@ -35,7 +38,7 @@ if (($_GET['fragment'] ?? '') === 'inventory-tbody') {
             $inv_condClass = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : 'good');
             if ($inv_qty === 0) {
                 $inv_stockClass = 'none';
-            } elseif ($inv_qty <= 2) {
+            } elseif ($inv_qty <= $inv_low_threshold) {
                 $inv_stockClass = 'low';
             } else {
                 $inv_stockClass = 'ok';

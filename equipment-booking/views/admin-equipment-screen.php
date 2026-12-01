@@ -388,7 +388,7 @@
                         </div>
                     </div>
                     <div class="tbl-wrap">
-                        <table class="admin-table fac-table inv-table" id="inv-list-table">
+                        <table class="admin-table fac-table inv-table" id="inv-list-table" data-low-stock="<?php echo (int)($inv_low_threshold ?? 2); ?>">
                             <thead>
                                 <tr>
                                     <th>Equipment</th>
@@ -413,10 +413,10 @@
                                         $inv_qty        = (int)$item['quantity'];
                                         $inv_total      = (int)($inv_total_stock_map[$item['item_name']] ?? $inv_qty);
                                         $inv_cond       = $item['condition'] ?? 'Good';
-                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : (($inv_cond === 'Damaged') ? 'damaged' : (($inv_cond === 'Missing') ? 'missing' : 'good')));
+                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : 'good');
                                         if ($inv_qty === 0) {
                                             $inv_stockClass = 'none';
-                                        } elseif ($inv_qty <= 2) {
+                                        } elseif ($inv_qty <= (int)($inv_low_threshold ?? 2)) {
                                             $inv_stockClass = 'low';
                                         } else {
                                             $inv_stockClass = 'ok';
