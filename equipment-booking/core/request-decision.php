@@ -10,53 +10,20 @@ declare(strict_types=1);
  * equipment_decide_on_submit() right after the row is inserted, so the same rules apply
  * no matter who or what submitted it:
  *
- *   1. The rules that block any request (overdue borrower, duplicate, archived item):
- *      ArbitrationEngine::preflight().  A blocked request is Declined on the spot, with the reason.
- *      Existing policy kept: a request declined at the moment of submitting is not saved (the row is
- *      removed, see ArbitrationEngine::discardIfDeclined) and the reason is shown to the user right away.
- *      A request that is declined LATER (by an admin, or by the deadline below) stays in My Activity history.
+ *   1. Shared hard checks run first. A request that cannot be accepted at submission is declined
+ *      immediately and removed; later decisions remain in the request history.
  *
- *   2. SAME-DAY request (booking_mode = 'today')
- *      NOW GOES THROUGH THE 10-MINUTE APPROVAL BUFFER (core/request-buffer.php): after the checks that
- *      make a request impossible (step a below) it is saved as Waiting with buffer_until = submitted + 10
- *      minutes. An admin can approve or decline it at any time during the buffer; if nobody does, the
- *      system approves it when every item has stock and NO overlapping booking, otherwise declines it.
- *      The auto-approve rules described in b / c below (faculty only, stock-health caps, cart rule...) are
- *      no longer applied to 'today' requests; they only remain for old rows without a booking mode.
- *      Decided immediately, in this order:
- *        a. Not possible at all (out right now, not enough free units): Declined with the reason.
- *        b. Possible, but not an automatic approval: left WAITING for an admin to approve or decline
- *           (rule_same_day_review). It is auto-approved ONLY when ALL of these hold:
- *             - a faculty member submitted it (not a student);
- *             - no letter / photo / file is attached;
- *             - it starts and ends on the same day;
- *             - the quantity of the item keeps its stock healthy (see equipment_same_day_quantity_limit()):
- *               fewer than 3 in stock = never; 3 to 9 in stock = at most one third of the stock (never
- *               fewer than 1 unit), so the item is not left low; 10 or more = at most 50% of the stock;
- *             - a cart of several items (see EQ_CART_FACULTY_AUTO) is the exception: when a FACULTY
- *               member submitted it and it is returned the same day, the whole cart is approved
- *               automatically whatever the stock-health / already-booked rules above say about its items.
- *               Only the rules that make a request impossible still apply: an item that cannot be done at
- *               all is declined on its own, and the borrowing limits (Settings → Arbitration: different items and students, overdue,
- *               duplicates, ...) are still enforced by ArbitrationEngine. A cart that runs for more than
- *               one day (a 2 or 3 day loan) is never an exception: like a single item, it waits for an
- *               admin. So does a cart a student submitted;
- *             - nobody else has the item booked for any part of that time;
- *             - no other request for the item is still waiting for review for that time.
- *           A same-day request that is not decided by the time it starts is declined by the deadline below.
- *        c. Everything holds: Approved right away with its Claim / Return QR codes (Ready for Pick Up).
- *           An Approved request nobody collects is Cancelled once its end date/time passes
- *           (BookingSchedule::expireNoShows).
+ *   2. A valid student request always waits for an admin, for both same-day and later-date bookings.
+ *      It has no 10-minute buffer and is never automatically approved. If still Waiting after its
+ *      requested return date/time, it is declined automatically.
  *
- *   3. LATER-DATE request (booking_mode = 'future')
- *      Waits for an admin, exactly like a room reservation for a later date. If nobody has decided
- *      by the deadline it is DECLINED automatically (a later-date request is never auto-approved):
+ *   3. A same-day faculty request waits in a 10-minute buffer. An admin may decide during that time;
+ *      otherwise the system approves it only if the schedule and stock checks still pass, and declines
+ *      it if they do not.
  *
- *          deadline = 12:01 AM (Asia/Manila) on the borrow date
- *
- *      so the faculty member finds out on the morning of the day with the whole day left. One
- *      exception: a request only SUBMITTED after 12:01 AM of its own borrow day has no "before the
- *      day" left, so its deadline is its start time. (Same rule as room-reservation/core/room-expiry.php.)
+ *   4. A later-date faculty request waits for an admin and is declined automatically at 12:01 AM on
+ *      the borrow date. If it was submitted after that deadline, it is declined at its borrow start.
+ *      Later-date requests are never automatically approved.
  *
  * There is no cron job in this project, so equipment_auto_approve_tick() (kept under that name for its
  * callers, see auto-approve-tick.php) runs the deadline lazily on every admin / faculty poll. It is
@@ -67,7 +34,7 @@ date_default_timezone_set('Asia/Manila');
 
 require_once __DIR__ . '/booking-schedule.php';
 require_once __DIR__ . '/arbitration-engine.php';
-require_once __DIR__ . '/request-buffer.php';   // the 10-minute buffer every same-day request now goes through
+require_once __DIR__ . '/request-buffer.php';   // the 10-minute buffer for same-day faculty requests
 
 if (!defined('EQ_EXPIRY_RULE')) {
     // Same rule id the room reservations use, so the admin Activity feed already knows its label.
@@ -79,9 +46,15 @@ if (!defined('EQ_EXPIRY_REASON_DAY')) {
 if (!defined('EQ_EXPIRY_REASON_START')) {
     define('EQ_EXPIRY_REASON_START', 'Not reviewed before the borrow start time – automatically declined.');
 }
+if (!defined('EQ_EXPIRY_REASON_STUDENT')) {
+    define('EQ_EXPIRY_REASON_STUDENT', 'Not reviewed before the requested borrowing period ended – automatically declined.');
+}
 if (!defined('EQ_WAITING_NOTE')) {
     // Shown to the faculty member on a Waiting request (My Activity "reason" line).
     define('EQ_WAITING_NOTE', 'Waiting for an admin to review it. If nobody decides, it is declined automatically at 12:01 AM on the borrow date.');
+}
+if (!defined('EQ_STUDENT_WAITING_NOTE')) {
+    define('EQ_STUDENT_WAITING_NOTE', 'Student requests must be reviewed by an admin. This request has no approval buffer and will be declined if its requested borrowing period ends first.');
 }
 if (!defined('EQ_EXPIRY_SETTLE_SECONDS')) {
     // For a request submitted AFTER 12:01 AM of its own borrow day (its deadline is its start time):
@@ -89,7 +62,7 @@ if (!defined('EQ_EXPIRY_SETTLE_SECONDS')) {
     define('EQ_EXPIRY_SETTLE_SECONDS', 300);
 }
 if (!defined('EQ_SAMEDAY_REVIEW_RULE')) {
-    // Marks a same-day request that is waiting for an admin because it did not meet the auto-approve rules.
+    // Marks a request waiting for an admin instead of entering automatic approval.
     // equipment_decide_stuck() leaves these alone; an admin decision replaces the rule with 'override'.
     define('EQ_SAMEDAY_REVIEW_RULE', 'rule_same_day_review');
 }
@@ -129,12 +102,15 @@ if (!defined('EQ_DECIDE_GRACE_SECONDS')) {
     define('EQ_DECIDE_GRACE_SECONDS', 30);
 }
 
-/** @return array{id:int, status:string, reason:string, booking_mode:string, batch_id:string}|null */
+/** @return array{id:int, status:string, reason:string, booking_mode:string, batch_id:string, submitted_as:string, equipment_name:string, borrow_date:string, borrow_time:string, return_date:string, return_time:string, borrow_qty:int}|null */
 function equipment_decision_row(mysqli $conn, int $id): ?array
 {
     $stmt = $conn->prepare(
         "SELECT id, status, COALESCE(reason, '') AS reason, COALESCE(booking_mode, '') AS booking_mode,
-                COALESCE(batch_id, '') AS batch_id
+                COALESCE(batch_id, '') AS batch_id, COALESCE(submitted_as, '') AS submitted_as,
+                COALESCE(equipment_name, '') AS equipment_name, COALESCE(borrow_date, '') AS borrow_date,
+                COALESCE(borrow_time, '') AS borrow_time, COALESCE(return_date, '') AS return_date,
+                COALESCE(return_time, '') AS return_time, COALESCE(borrow_qty, 1) AS borrow_qty
            FROM tbl_requests WHERE id = ? LIMIT 1"
     );
     if (!$stmt) {
@@ -153,6 +129,13 @@ function equipment_decision_row(mysqli $conn, int $id): ?array
         'reason'       => (string)$row['reason'],
         'booking_mode' => (string)$row['booking_mode'],
         'batch_id'     => (string)$row['batch_id'],
+        'submitted_as' => (string)$row['submitted_as'],
+        'equipment_name' => (string)$row['equipment_name'],
+        'borrow_date'    => (string)$row['borrow_date'],
+        'borrow_time'    => (string)$row['borrow_time'],
+        'return_date'    => (string)$row['return_date'],
+        'return_time'    => (string)$row['return_time'],
+        'borrow_qty'     => (int)$row['borrow_qty'],
     ];
 }
 
@@ -545,6 +528,21 @@ function equipment_same_day_hold(mysqli $conn, int $id, string $because): string
     return $text;
 }
 
+function equipment_student_admin_hold(mysqli $conn, int $id): string
+{
+    $text = EQ_STUDENT_WAITING_NOTE;
+    $rule = EQ_SAMEDAY_REVIEW_RULE;
+    $note = $conn->prepare(
+        "UPDATE tbl_requests SET reason = ?, arbitration_rule = ? WHERE id = ? AND status = 'Waiting'"
+    );
+    if ($note) {
+        $note->bind_param('ssi', $text, $rule, $id);
+        $note->execute();
+        $note->close();
+    }
+    return $text;
+}
+
 /**
  * Decide freshly submitted requests (all of them Waiting, usually the items of one cart).
  *
@@ -581,6 +579,11 @@ function equipment_decide_on_submit(mysqli $conn, array $request_ids): array
 
             // 3. Later date: waits for an admin; the deadline in equipment_expire_unreviewed() applies
             if ($row['booking_mode'] === 'future') {
+                if ($row['submitted_as'] === 'student') {
+                    $text = equipment_student_admin_hold($conn, $id);
+                    $out[$id] = ['status' => 'Waiting', 'reason' => $text];
+                    continue;
+                }
                 $note = $conn->prepare("UPDATE tbl_requests SET reason = ? WHERE id = ? AND status = 'Waiting'");
                 if ($note) {
                     $text = EQ_WAITING_NOTE;
@@ -599,6 +602,11 @@ function equipment_decide_on_submit(mysqli $conn, array $request_ids): array
                 ArbitrationEngine::record($conn, $id, 'Declined', $gate['block']['rule'], $gate['block']['reason']);
                 ArbitrationEngine::discardIfDeclined($conn, $id);
                 $out[$id] = ['status' => 'Declined', 'reason' => $gate['block']['reason']];
+                continue;
+            }
+            if ($row['submitted_as'] === 'student') {
+                $text = equipment_student_admin_hold($conn, $id);
+                $out[$id] = ['status' => 'Waiting', 'reason' => $text];
                 continue;
             }
             // Same day: into the 10-minute buffer (core/request-buffer.php). It stays Waiting; an admin may decide it
@@ -759,20 +767,31 @@ function equipment_expire_unreviewed(mysqli $conn, ?DateTimeInterface $now = nul
     try {
         $sel = $conn->prepare(
             "SELECT id,
-                    ((COALESCE(request_date, '1970-01-01 00:00:00')
-                        >= TIMESTAMP(borrow_date, '00:01:00'))
-                      OR COALESCE(booking_mode, '') <> 'future') AS submitted_on_the_day
+                    CASE
+                      WHEN COALESCE(submitted_as, '') = 'student' THEN 2
+                      WHEN (COALESCE(request_date, '1970-01-01 00:00:00')
+                          >= TIMESTAMP(borrow_date, '00:01:00'))
+                        OR COALESCE(booking_mode, '') <> 'future' THEN 1
+                      ELSE 0
+                    END AS expiry_type
                FROM tbl_requests
               WHERE status = 'Waiting' AND borrow_date IS NOT NULL
                 AND buffer_until IS NULL   /* a buffered same-day request is decided by eq_buffer_settle() */
                 AND (
-                      (COALESCE(request_date, '1970-01-01 00:00:00') <  TIMESTAMP(borrow_date, '00:01:00')
-                        AND COALESCE(booking_mode, '') = 'future'
-                        AND ? >= TIMESTAMP(borrow_date, '00:01:00'))
-                   OR ((COALESCE(request_date, '1970-01-01 00:00:00') >= TIMESTAMP(borrow_date, '00:01:00')
-                          OR COALESCE(booking_mode, '') <> 'future')
-                        AND ? >= TIMESTAMP(borrow_date, COALESCE(borrow_time, '23:59:59'))
+                      (COALESCE(submitted_as, '') = 'student'
+                        AND return_date IS NOT NULL
+                        AND ? >= TIMESTAMP(return_date, COALESCE(return_time, '23:59:59'))
                         AND COALESCE(request_date, '1970-01-01 00:00:00') < ?)
+                   OR (COALESCE(submitted_as, '') <> 'student'
+                        AND (
+                            (COALESCE(request_date, '1970-01-01 00:00:00') < TIMESTAMP(borrow_date, '00:01:00')
+                              AND COALESCE(booking_mode, '') = 'future'
+                              AND ? >= TIMESTAMP(borrow_date, '00:01:00'))
+                         OR ((COALESCE(request_date, '1970-01-01 00:00:00') >= TIMESTAMP(borrow_date, '00:01:00')
+                                OR COALESCE(booking_mode, '') <> 'future')
+                              AND ? >= TIMESTAMP(borrow_date, COALESCE(borrow_time, '23:59:59'))
+                              AND COALESCE(request_date, '1970-01-01 00:00:00') < ?)
+                        ))
                 )"
         );
         if (!$sel) {
@@ -780,14 +799,20 @@ function equipment_expire_unreviewed(mysqli $conn, ?DateTimeInterface $now = nul
         }
         // A request submitted only moments ago is never expired: it is still being decided by its own submit
         $settled_s = date('Y-m-d H:i:s', $now->getTimestamp() - EQ_EXPIRY_SETTLE_SECONDS);
-        $sel->bind_param('sss', $now_s, $now_s, $settled_s);
+        $sel->bind_param('sssss', $now_s, $settled_s, $now_s, $now_s, $settled_s);
         $sel->execute();
         $rows = $sel->get_result()->fetch_all(MYSQLI_ASSOC);
         $sel->close();
 
         foreach ($rows as $row) {
             $id     = (int)$row['id'];
-            $reason = ((int)$row['submitted_on_the_day'] === 1) ? EQ_EXPIRY_REASON_START : EQ_EXPIRY_REASON_DAY;
+            if ((int)$row['expiry_type'] === 2) {
+                $reason = EQ_EXPIRY_REASON_STUDENT;
+            } elseif ((int)$row['expiry_type'] === 1) {
+                $reason = EQ_EXPIRY_REASON_START;
+            } else {
+                $reason = EQ_EXPIRY_REASON_DAY;
+            }
             $rule   = EQ_EXPIRY_RULE;
 
             $upd = $conn->prepare(
@@ -816,9 +841,9 @@ function equipment_expire_unreviewed(mysqli $conn, ?DateTimeInterface $now = nul
 }
 
 /**
- * Same-day requests that were left Waiting (the submit crashed before deciding, or an old row from
- * before this flow existed): decide them now. Later-date requests are never touched here, and neither
- * are same-day requests already sent to an admin on purpose (rule_same_day_review).
+ * Same-day faculty requests left Waiting (the submit crashed before deciding, or an old row from
+ * before this flow existed): decide them now. Student requests, later-date requests, and same-day
+ * requests already sent to an admin on purpose are never touched here.
  */
 function equipment_decide_stuck(mysqli $conn): void
 {
@@ -828,6 +853,7 @@ function equipment_decide_stuck(mysqli $conn): void
             "SELECT id FROM tbl_requests
               WHERE status = 'Waiting'
                 AND buffer_until IS NULL   /* a buffered same-day request is decided by eq_buffer_settle() */
+                AND COALESCE(submitted_as, '') <> 'student'
                 AND COALESCE(booking_mode, '') <> 'future'
                 AND COALESCE(arbitration_rule, '') <> '" . EQ_SAMEDAY_REVIEW_RULE . "'
                 AND request_date < ?

@@ -83,6 +83,12 @@ class ArbitrationEngine
                 return;
             }
 
+            // Student requests are decided only by an explicit admin action. Keep this
+            // guard in the engine as well as the submission flow so reprocessing cannot approve one.
+            if ((string)($request['submitted_as'] ?? '') === 'student') {
+                return;
+            }
+
             $faculty_id     = (string)$request['faculty_id'];
             $equipment_name = (string)$request['equipment_name'];
 
@@ -1316,6 +1322,10 @@ class ArbitrationEngine
                 error_log('ArbitrationEngine::processRoomReservation — not found: id=' . $reservation_id);
                 return;
             }
+
+            // Student room reservations always require an explicit admin decision, regardless
+            // of which submission path called the engine or the room same-day setting.
+            $hold_for_review = $hold_for_review || (string)($reservation['submitted_as'] ?? '') === 'student';
 
             $faculty_id   = (string)$reservation['faculty_id'];
             $room_id      = (int)$reservation['room_id'];
