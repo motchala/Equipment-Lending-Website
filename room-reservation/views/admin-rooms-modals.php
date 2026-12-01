@@ -95,6 +95,7 @@
                     <h4>Requested by</h4>
                     <div class="ps-ld-list">
                         <div class="ps-ld-row"><span>Name</span><strong id="ps-rr-who">—</strong></div>
+                        <div class="ps-ld-row" id="ps-rr-course-row" hidden><span>Course</span><strong id="ps-rr-course">—</strong></div>
                         <div class="ps-ld-row" id="ps-rr-auth-row" hidden><span>Authorized by</span><strong id="ps-rr-auth">—</strong></div>
                     </div>
                 </section>

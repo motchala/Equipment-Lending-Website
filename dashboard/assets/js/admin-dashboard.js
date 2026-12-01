@@ -6237,6 +6237,7 @@ function psSelectFmt(btn) {
         var student = d.isStudent === '1' || (d.whoSub || '').indexOf('Student via') === 0;
         var facultyName = d.facultyName || (d.whoSub || '').replace(/^Student via /, '');
         txt('ps-rr-who', d.who);
+        opt('ps-rr-course-row', 'ps-rr-course', student ? d.studentCourse : '');
         opt('ps-rr-auth-row', 'ps-rr-auth', student ? facultyName : '');
 
         // ── footer: Cancel / Reschedule only for an Approved reservation that has not ended (same rule as the table) ──

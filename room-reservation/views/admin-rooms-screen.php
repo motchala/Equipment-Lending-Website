@@ -454,6 +454,7 @@
                                                 data-who-sub="<?php echo htmlspecialchars($ar_sub); ?>"
                                                 data-type="<?php echo htmlspecialchars($ar_type); ?>"
                                                 data-is-student="<?php echo $ar_is_stud ? '1' : '0'; ?>"
+                                                data-student-course="<?php echo $ar_is_stud ? htmlspecialchars((string)($ar['submitted_by_course'] ?? ''), ENT_QUOTES) : ''; ?>"
                                                 data-faculty-name="<?php echo htmlspecialchars((string)$ar['faculty_name']); ?>"
                                                 data-faculty-id="<?php echo htmlspecialchars(faculty_id_display((string)($ar['faculty_id'] ?? ''), 'Not set')); ?>"
                                                 data-purpose="<?php echo htmlspecialchars($ar['purpose'] ?? ''); ?>"
