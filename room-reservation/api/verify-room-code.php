@@ -3,7 +3,7 @@
 /**
  * room-reservation/api/verify-room-code.php
  * Validates a faculty code for the room reservation student flow.
- * Mirrors equipment-booking/api/verify-faculty-code.php exactly.
+ * Room reservations are not blocked by overdue equipment.
  *
  * Depth: 2  →  config prefix: __DIR__ . '/../../config/…'
  *
@@ -72,25 +72,6 @@ require_once __DIR__ . '/../../shared/core/student-courses.php';
 $student_course = trim((string)($body['student_course'] ?? ''));
 if (!student_course_valid($student_course)) {
     echo json_encode(['error' => 'Please select your course.']);
-    exit();
-}
-
-// ── Overdue block (equipment overdue blocks room reservations too) ─────────
-$overdue = $conn->prepare(
-    "SELECT id FROM tbl_requests
-      WHERE faculty_id = ? AND status = 'Overdue'
-      LIMIT 1"
-);
-$overdue->bind_param('s', $row['faculty_id']);
-$overdue->execute();
-$overdue->store_result();
-$has_overdue = $overdue->num_rows > 0;
-$overdue->close();
-
-if ($has_overdue) {
-    echo json_encode([
-        'error' => 'Room reservations are not allowed until your faculty advisor, ' . htmlspecialchars($row['faculty_name']) . ', returns an overdue equipment item. Please coordinate with them.',
-    ]);
     exit();
 }
 

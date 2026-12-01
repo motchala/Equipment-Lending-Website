@@ -2636,7 +2636,7 @@
         return _psFetchPageDoc().then(function (doc) {
             const fresh = doc.querySelector('#eq-loan-table tbody');
             const live = document.querySelector('#eq-loan-table tbody');
-            if (!fresh || !live) return;
+            if (!fresh || !live) return false;
             live.innerHTML = fresh.innerHTML;
             doc.querySelectorAll('#eqLoanFilter [data-loan-filter]').forEach(function (f) {
                 const key = f.getAttribute('data-loan-filter');
@@ -2645,7 +2645,8 @@
                 if (cur && nw) { cur.textContent = nw.textContent; cur.className = nw.className; }
             });
             if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);   // keeps filter + page
-        }).then(function () { _psLoansBusy = false; return true; }, function (e) { _psLoansBusy = false; throw e; });
+            return true;
+        }).then(function (ok) { _psLoansBusy = false; return ok === true; }, function (e) { _psLoansBusy = false; throw e; });
     }
     // The live poller (admin-live-render.js) calls this when a request arrives or changes, so a new
     // student / faculty request shows up in Equipment > Loans without anyone reloading the page.
@@ -5121,17 +5122,17 @@
                 if (typeof psCloseModal === 'function') psCloseModal('ps-loan-drawer');   // one screen at a time
                 choiceItems.textContent = '';
                 items.forEach(function (item) {
-                    var line = document.createElement('div');
-                    line.className = 'ps-req-sum-row';
+                    var li = document.createElement('li');
+                    li.className = 'eqbc-item';
                     var name = document.createElement('span');
-                    name.className = 'ps-rsl';
+                    name.className = 'eqbc-item-name';
                     name.textContent = item.dataset.equipment || 'Equipment';
                     var qty = document.createElement('span');
-                    qty.className = 'ps-rsv';
-                    qty.textContent = '\u00d7 ' + (item.dataset.qty || '1');
-                    line.appendChild(name);
-                    line.appendChild(qty);
-                    choiceItems.appendChild(line);
+                    qty.className = 'eqbc-item-qty';
+                    qty.textContent = '\u00d7' + (item.dataset.qty || '1');
+                    li.appendChild(name);
+                    li.appendChild(qty);
+                    choiceItems.appendChild(li);
                 });
                 if (typeof psOpenModal === 'function') psOpenModal('eq-bundle-choice-modal');
             }, true);
@@ -5962,6 +5963,14 @@ function psSelectFmt(btn) {
 
     function el(id) { return document.getElementById(id); }
     function has(v) { return v !== undefined && v !== null && String(v).trim() !== ''; }
+    function formatOverdueDuration(seconds) {
+        var minutes = Math.max(1, Math.floor(Math.max(0, Number(seconds) || 0) / 60));
+        if (minutes < 60) return minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ' + (hours === 1 ? 'hour' : 'hours');
+        var days = Math.floor(hours / 24);
+        return days + ' ' + (days === 1 ? 'day' : 'days');
+    }
     function txt(id, v) {
         var n = el(id);
         if (n) n.textContent = has(v) ? v : '\u2014';
@@ -5981,7 +5990,7 @@ function psSelectFmt(btn) {
         currentId = d.id;
 
         // ── header: status + when it was submitted ─────────────────────
-        var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
+        var overdueBy = formatOverdueDuration((Date.now() / 1000) - Number(d.dueTs));
         var labels = {
             scheduled: 'Scheduled', returned: 'Returned',
             overdue: 'Overdue by ' + overdueBy,
@@ -6220,7 +6229,6 @@ function psSelectFmt(btn) {
         txt('ps-rr-room', d.room);
         txt('ps-rr-where', d.where);
         txt('ps-rr-purpose', d.purpose);
-        opt('ps-rr-attendees-row', 'ps-rr-attendees', Number(d.attendees) > 0 ? d.attendees : '');
         txt('ps-rr-date', d.date);
         txt('ps-rr-time', d.time);
 
@@ -6229,6 +6237,7 @@ function psSelectFmt(btn) {
         var student = d.isStudent === '1' || (d.whoSub || '').indexOf('Student via') === 0;
         var facultyName = d.facultyName || (d.whoSub || '').replace(/^Student via /, '');
         txt('ps-rr-who', d.who);
+        opt('ps-rr-course-row', 'ps-rr-course', student ? d.studentCourse : '');
         opt('ps-rr-auth-row', 'ps-rr-auth', student ? facultyName : '');
 
         // ── footer: Cancel / Reschedule only for an Approved reservation that has not ended (same rule as the table) ──
@@ -7735,10 +7744,10 @@ function psSelectFmt(btn) {
                 if (!tr) return;
                 var d = tr.dataset;
                 if (returnId) returnId.value = d.id || '';
-                setReturnSummary(0, d.borrower);
-                setReturnSummary(1, d.idNumber);
-                setReturnSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setReturnSummary(3, d.dueLabel);
+                var borrowerDisplay = (d.submittedAs === 'student' && d.studentName) ? d.studentName + ' (via ' + d.borrower + ')' : d.borrower;
+                setReturnSummary(0, borrowerDisplay);
+                setReturnSummary(1, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
+                setReturnSummary(2, d.dueLabel);
                 if (returnCondition) returnCondition.selectedIndex = 0;
                 if (returnNotes) returnNotes.value = '';
             });
@@ -7810,10 +7819,10 @@ function psSelectFmt(btn) {
                 var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
                 var due = d.dueLabel || d.returnDateDisplay || 'the due date';
                 if (noticeId) noticeId.value = d.id || '';
-                setNoticeSummary(0, d.borrower);
-                setNoticeSummary(1, d.idNumber);
-                setNoticeSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setNoticeSummary(3, overdueBy);
+                var noticeBorrowerDisplay = (d.submittedAs === 'student' && d.studentName) ? d.studentName + ' (via ' + d.borrower + ')' : d.borrower;
+                setNoticeSummary(0, noticeBorrowerDisplay);
+                setNoticeSummary(1, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
+                setNoticeSummary(2, overdueBy);
 
                 // Show "notice already sent" warning banner inside the modal
                 var histAlert = document.getElementById('overdue-notice-history-alert');

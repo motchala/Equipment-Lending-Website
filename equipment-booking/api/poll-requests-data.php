@@ -123,14 +123,33 @@ $hw = mysqli_fetch_assoc(mysqli_query(
     "SELECT MAX(returned_at) AS last_return FROM tbl_requests"
 ))['last_return'] ?? null;
 
-// Fingerprint of every request (how many, the newest id, and each one's status / return date / return time).
-// It changes whenever ANY request is added, decided, cancelled, extended or returned, so the Loans table
-// is refreshed even when two changes cancel each other out in the plain counts above.
+// Fingerprint every request column so changes to any Loans-table row trigger a refresh.
 $loans_sig = '';
+$signature_columns = [];
+$column_result = mysqli_query($conn, "SHOW COLUMNS FROM tbl_requests");
+if ($column_result) {
+    while ($column = mysqli_fetch_assoc($column_result)) {
+        $signature_columns[] = '`' . str_replace('`', '``', $column['Field']) . '`';
+    }
+} else {
+    error_log('[PUPSync] Could not inspect request columns for live Loans signature: ' . mysqli_error($conn));
+    $signature_columns = array_map(
+        static function (string $column): string {
+            return '`' . str_replace('`', '``', $column) . '`';
+        },
+        $all_cols_ext
+    );
+}
+$signature_parts = array_map(
+    static function (string $column): string {
+        return "COALESCE(CAST({$column} AS CHAR), '')";
+    },
+    $signature_columns
+);
 $sig_row = mysqli_fetch_assoc(mysqli_query(
     $conn,
     "SELECT COUNT(*) AS n, COALESCE(MAX(id),0) AS max_id,
-            COALESCE(SUM(CRC32(CONCAT(status,'|',COALESCE(return_date,''),'|',COALESCE(returned_at,'')))),0) AS chk
+            COALESCE(SUM(CRC32(CONCAT_WS('|'," . implode(',', $signature_parts) . "))),0) AS chk
        FROM tbl_requests"
 ));
 if ($sig_row) {

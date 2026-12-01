@@ -2924,6 +2924,73 @@ select.ps-form-control {
     color: var(--text-dark);
 }
 
+/* ── Bundle choice modal ───────────────────────────────────── */
+.eqbc-hint {
+    margin: 0 0 1rem;
+    color: var(--text-light);
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
+.eqbc-item-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.eqbc-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 12px;
+    background: var(--secondary-cream);
+    border: 1px solid var(--khaki-border);
+    border-radius: 8px;
+    gap: 10px;
+}
+
+.eqbc-item-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-dark);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.eqbc-item-qty {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-light);
+    background: var(--color-surface, #fff);
+    border: 1px solid var(--khaki-border);
+    border-radius: 20px;
+    padding: 2px 10px;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.eqbc-foot {
+    gap: 8px;
+}
+
+.eqbc-btn-individual,
+.eqbc-btn-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: center;
+}
+
+.eqbc-btn-individual .material-symbols-outlined,
+.eqbc-btn-all .material-symbols-outlined {
+    font-size: 16px;
+}
+
 /* ── Detail grid (request detail modal) ──────────────────────── */
 .ps-detail-grid {
     display: grid;
@@ -9098,11 +9165,25 @@ body:has(#roomDeleteConfirm:not(.hidden)) {
 .inv-table thead th:first-child,
 .inv-table tbody td:first-child {
     padding-left: 1rem;
+    width: auto; /* Equipment column takes remaining space */
+}
+
+/* Category, Condition, Stock, Actions — pin to content width */
+.inv-table thead th:nth-child(2),
+.inv-table tbody td:nth-child(2),
+.inv-table thead th:nth-child(3),
+.inv-table tbody td:nth-child(3),
+.inv-table thead th:nth-child(4),
+.inv-table tbody td:nth-child(4) {
+    width: 1%;
+    white-space: nowrap;
 }
 
 .inv-table thead th:last-child,
 .inv-table tbody td:last-child {
     padding-right: 1rem;
+    width: 1%;
+    white-space: nowrap;
 }
 
 .inv-table .fac-person-sub {

@@ -2271,7 +2271,7 @@
         // while the tab is open) — not on every check. The very first call
         // just establishes the baseline; the initial-load toast (if any) is
         // handled server-side via the session-gated data-should-show flag.
-        if (_prevOverdueCount !== null && overdueCount > 0 && _prevOverdueCount === 0 && notifFamilyOn('overdue')) {
+        if (window.OVERDUE_BLOCK_ENABLED && _prevOverdueCount !== null && overdueCount > 0 && _prevOverdueCount === 0 && notifFamilyOn('overdue')) {
             showOverdueToast();
         }
         _prevOverdueCount = overdueCount;
@@ -5828,43 +5828,78 @@
             document.dispatchEvent(new CustomEvent('pupsync:requests-changed'));
         }
 
+        /* ── Cancel confirmation modal ── */
+        var factCancelModal   = document.getElementById('factCancelModal');
+        var factCancelMsg     = document.getElementById('factCancelMsg');
+        var factCancelConfirm = document.getElementById('factCancelConfirm');
+        var factCancelDismiss = document.getElementById('factCancelDismiss');
+        var factCancelClose   = document.getElementById('factCancelClose');
+        var _cancelCallback   = null;
+
+        function openCancelModal(message, onConfirm) {
+            factCancelMsg.textContent = message;
+            _cancelCallback = onConfirm;
+            factCancelModal.hidden = false;
+            factCancelModal.removeAttribute('hidden');
+            factCancelConfirm.focus();
+        }
+
+        function closeCancelModal() {
+            factCancelModal.hidden = true;
+            _cancelCallback = null;
+        }
+
+        factCancelClose.addEventListener('click', closeCancelModal);
+        factCancelDismiss.addEventListener('click', closeCancelModal);
+        factCancelModal.addEventListener('click', function (e) {
+            if (e.target === factCancelModal) closeCancelModal();
+        });
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && !factCancelModal.hidden) closeCancelModal();
+        });
+        factCancelConfirm.addEventListener('click', function () {
+            closeCancelModal();
+            if (typeof _cancelCallback === 'function') _cancelCallback();
+        });
+
         panel.addEventListener('click', function (e) {
             var btn = e.target.closest('[data-action="cancel-borrow"]');
             if (!btn) return;
             e.preventDefault();
             var name = btn.dataset.equipment || 'this request';
             var whole = btn.dataset.scope === 'bundle';
-            var question = whole
-                ? 'Cancel all ' + (btn.dataset.count || '') + ' items in this bundle?\n\nThis cannot be undone.'
-                : 'Cancel your request for ' + name + '?\n\nThis cannot be undone.';
-            if (!confirm(question)) return;
+            var message = whole
+                ? 'Cancel all ' + (btn.dataset.count || '') + ' items in this bundle?'
+                : 'Cancel your request for \u201c' + name + '\u201d?';
 
-            var label = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = 'Cancelling\u2026';
+            openCancelModal(message, function () {
+                var label = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = 'Cancelling\u2026';
 
-            var fd = new FormData();
-            fd.append('id', btn.dataset.requestId);
-            if (whole) fd.append('scope', 'bundle');
-            fd.append('csrf_token', csrfToken());
+                var fd = new FormData();
+                fd.append('id', btn.dataset.requestId);
+                if (whole) fd.append('scope', 'bundle');
+                fd.append('csrf_token', csrfToken());
 
-            fetch(API_CANCEL, { method: 'POST', body: fd, credentials: 'same-origin' })
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    if (data && data.ok) {
-                        toast(data.message || 'Request cancelled.', 'success');
-                    } else {
-                        toast((data && data.error) || 'This request could not be cancelled.', 'error');
+                fetch(API_CANCEL, { method: 'POST', body: fd, credentials: 'same-origin' })
+                    .then(function (r) { return r.json(); })
+                    .then(function (data) {
+                        if (data && data.ok) {
+                            toast(data.message || 'Request cancelled.', 'success');
+                        } else {
+                            toast((data && data.error) || 'This request could not be cancelled.', 'error');
+                            btn.disabled = false;
+                            btn.textContent = label;
+                        }
+                        changed();
+                    })
+                    .catch(function () {
+                        toast('Network error. Please try again.', 'error');
                         btn.disabled = false;
                         btn.textContent = label;
-                    }
-                    changed();
-                })
-                .catch(function () {
-                    toast('Network error. Please try again.', 'error');
-                    btn.disabled = false;
-                    btn.textContent = label;
-                });
+                    });
+            });
         });
 
         panel.addEventListener('click', function (e) {
@@ -5872,11 +5907,11 @@
             if (!btn) return;
             e.preventDefault();
             var room = btn.dataset.roomName || 'this room';
-            if (!confirm('Leave the waitlist for ' + room + '?\n\nYou will no longer be emailed if this slot opens up.')) return;
 
-            var label = btn.textContent;
-            btn.disabled = true;
-            btn.textContent = 'Leaving\u2026';
+            openCancelModal('Leave the waitlist for \u201c' + room + '\u201d? You will no longer be notified if this slot opens up.', function () {
+                var label = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = 'Leaving\u2026';
 
             fetch(API_LEAVE, {
                 method: 'POST',
@@ -5906,6 +5941,7 @@
                     btn.disabled = false;
                     btn.textContent = label;
                 });
+            });
         });
 
         /* ── Start ───────────────────────────────────────────────── */

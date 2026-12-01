@@ -16,7 +16,6 @@
                 <input type="hidden" id="manual-return-request-id" name="request_id">
                 <div class="ps-req-summary">
                     <div class="ps-req-sum-row"><span class="ps-rsl">Borrower</span><span class="ps-rsv" style="font-weight:600">—</span></div>
-                    <div class="ps-req-sum-row"><span class="ps-rsl">Student ID</span><span class="ps-rsv">—</span></div>
                     <div class="ps-req-sum-row"><span class="ps-rsl">Equipment</span><span class="ps-rsv">—</span></div>
                     <div class="ps-req-sum-row"><span class="ps-rsl">Due Date</span><span class="ps-rsv" style="color:var(--danger);font-weight:600">—</span></div>
                 </div>
@@ -30,10 +29,6 @@
                         <option>Missing — Item not returned</option>
                     </select>
                     <div style="font-size:12px;color:var(--text-light);margin-top:6px">"Damaged" or "Missing" is recorded on this return and the faculty is sent a notice.</div>
-                </div>
-                <div class="ps-form-group">
-                    <label class="ps-form-label">Admin Notes <span style="font-size:11px;color:var(--text-light)">(optional)</span></label>
-                    <textarea class="ps-form-control" id="manual-return-notes" name="admin_notes" rows="2" maxlength="2000" placeholder="Any notes about the return..."></textarea>
                 </div>
                 <div class="ps-alert ps-alert--info" style="margin:0">
                     <span class="material-symbols-outlined">info</span>
@@ -69,7 +64,6 @@
             </form>
             <div class="ps-req-summary" style="margin-bottom:1rem">
                 <div class="ps-req-sum-row"><span class="ps-rsl">Borrower</span><span class="ps-rsv" style="font-weight:600">—</span></div>
-                <div class="ps-req-sum-row"><span class="ps-rsl">Student ID</span><span class="ps-rsv">—</span></div>
                 <div class="ps-req-sum-row"><span class="ps-rsl">Equipment</span><span class="ps-rsv">—</span></div>
                 <div class="ps-req-sum-row"><span class="ps-rsl">Late By</span><span class="ps-rsv" style="color:var(--danger);font-weight:600">—</span></div>
             </div>
@@ -305,13 +299,17 @@
             </button>
         </div>
         <div class="ps-modal-body">
-            <p class="ps-form-hint" style="margin-top:0">This borrower requested several items together. Do you want to approve all of the items below at once?</p>
-            <div class="ps-req-summary" id="eq-bundle-choice-items"></div>
+            <p class="ps-form-hint eqbc-hint">This borrower requested these items together as a bundle. Approve all at once, or review each one individually.</p>
+            <ul class="eqbc-item-list" id="eq-bundle-choice-items"></ul>
         </div>
-        <div class="ps-modal-foot">
-            <button class="ps-btn ps-btn--ghost" type="button" id="eq-bundle-choice-no">No, approve individually</button>
-            <button class="ps-btn ps-btn--success" type="button" id="eq-bundle-choice-yes">
-                <span class="material-symbols-outlined">done_all</span> Yes, approve all
+        <div class="ps-modal-foot eqbc-foot">
+            <button class="ps-btn ps-btn--ghost eqbc-btn-individual" type="button" id="eq-bundle-choice-no">
+                <span class="material-symbols-outlined">list</span>
+                Review individually
+            </button>
+            <button class="ps-btn ps-btn--success eqbc-btn-all" type="button" id="eq-bundle-choice-yes">
+                <span class="material-symbols-outlined">done_all</span>
+                Approve all
             </button>
         </div>
     </div>

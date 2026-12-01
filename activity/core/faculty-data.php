@@ -27,15 +27,16 @@
  *                      no longer repeats them as cards (see "Next steps" below).
  *   Next steps         fact_eq_todo(): the short list at the top of the screen, built from the rules
  *                      above (overdue, due today, ready to collect, waiting for a decision).
- *   Overdue            blocks new BORROW requests (arbitration "overdue borrower" rule),
- *                      never room reservations.
+ *   Overdue            blocks new equipment BORROW requests only while the Arbitration
+ *                      overdue-block rule is enabled; never blocks room reservations.
  *   Cancel             offered on any request that has not been collected yet: Pending (any time), Approved
  *                      same-day bookings (any time until collected) and Approved later-date bookings (until
  *                      the cancellation cutoff before the start). The first row of a bundle offers "Cancel all".
  *                      Rules and side effects: core/borrow-cancellation.php. A cancelled request moves to
  *                      History as "Cancelled".
- *   Extend             offered once per loan from 15 minutes before its return time through the one-hour
- *                      grace period, and after it becomes overdue. During grace, normal choices are counted
+ *   Extend             offered once per loan after the borrow period ends, within a 1-day + leeway
+ *                      window (Flow A: now >= borrow_end_time and now < borrow_end_time + 1 hr + 1 day).
+ *                      During grace, normal choices are counted
  *                      from now; overdue loans can extend until the next open day (Monday if tomorrow is
  *                      Sunday). Rules and availability check: core/borrow-extension.php. A granted extension
  *                      REPLACES the return moment and puts the loan back to On Loan (active).
@@ -225,9 +226,11 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
                     'due_ts'      => $due->getTimestamp(),
                     'returned_ts' => $returnedAt !== '' ? (int)strtotime($returnedAt) : 0,
                     'extensions'  => max(0, fact_i($row, 'extension_count')),
-                    // Extendable in the final 15 minutes, during the one-hour grace, or once overdue
+                    // Extendable after the borrow period ends, within the 1-day + leeway window (Flow A)
                     'can_extend'  => BorrowExtension::isExtendable($row, $now) && !BorrowExtension::atLimit($row),
                     'extend_limit' => BorrowExtension::isExtendable($row, $now) && BorrowExtension::atLimit($row),
+                    // Timestamp when the extend window closes (borrow_end_time + leeway + 1 day)
+                    'extend_window_end_ts' => BorrowExtension::extendWindowEnd($row)->getTimestamp(),
                     // When it was really due, before any extension moved it (0 / '' when never extended)
                     'late_base_ts'   => $due->getTimestamp(),
                     'orig_due_label' => '',
@@ -237,7 +240,7 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
                         $origTime = fact_s($row, 'original_return_time');
                         $orig     = new DateTimeImmutable(fact_s($row, 'original_return_date') . ' ' . ($origTime !== '' ? $origTime : '23:59:59'), $tz);
                         $item['late_base_ts']   = $orig->getTimestamp();
-                        $item['orig_due_label'] = fact_day_label($now, $orig, false) . ($origTime !== '' ? ', ' . fact_time($origTime) : '');
+                        $item['orig_due_label'] = fact_day_label($now, $orig, false) . ($origTime !== '' ? ' · ' . fact_time($origTime) : '');
                     } catch (Throwable $e) {
                         // an unreadable original date just means we fall back to the current one
                     }
@@ -513,14 +516,14 @@ function fact_eq_render_item(array $it, string $kind, string $rootUrl, DateTimeI
     // The "when" line: what the person most needs to know about this row
     if ($kind === 'live') {
         $dueAbs = fact_day_label($now, $due, false)
-            . (fact_s($it, 'due_time') !== '' ? ', ' . fact_time(fact_s($it, 'due_time')) : '');
+            . (fact_s($it, 'due_time') !== '' ? ' · ' . fact_time(fact_s($it, 'due_time')) : '');
         if ($isOverdue) {
             $when = '<span class="fact-late">' . fact_h(fact_eq_late_short($now->getTimestamp() - fact_i($it, 'due_ts'))) . '</span>'
                 . ' · Due ' . fact_h($dueAbs);
         } else {
             $day = fact_day_label($now, $due);
             $day = in_array($day, ['Today', 'Tomorrow'], true) ? strtolower($day) : $day;
-            $when = 'Due ' . fact_h($day . (fact_s($it, 'due_time') !== '' ? ', ' . fact_time(fact_s($it, 'due_time')) : ''));
+            $when = 'Due ' . fact_h($day . (fact_s($it, 'due_time') !== '' ? ' · ' . fact_time(fact_s($it, 'due_time')) : ''));
         }
     } else {
         $when = fact_h(fact_range_label($now, $start, fact_s($it, 'start_time'), $due, fact_s($it, 'due_time')));
@@ -565,7 +568,7 @@ function fact_eq_render_item(array $it, string $kind, string $rootUrl, DateTimeI
  * in core/room-quota.php): left = Claim QR or Return QR, middle = Extend, right = Cancel.
  *   claim   Claim QR    the request is Approved and the item has not been handed over yet
  *   return  Return QR   the item is out (or about to be): shown while there is a return code
- *   extend  Extend      overdue, or within 15 minutes of the return time (greyed out once extended: one per loan)
+ *   extend  Extend      after the borrow period ends, within the 1-day + leeway window (Flow A)
  *   end     Cancel      anything not collected yet; "Cancel all" on the first row of a bundle
  *                       (greyed out only for a later-date booking inside the cancellation cutoff)
  *
@@ -649,8 +652,8 @@ function fact_eq_action_slots(array $it, string $kind, string $status): array
 
 /**
  * The line under the "Equipment" title: how many requests there are, or, when something is
- * overdue, why new borrowing is blocked (same rule and wording as the "Borrowing Blocked"
- * notice on the other screens). Always one line, always in the same place.
+ * overdue, why new borrowing is blocked if the Arbitration overdue-block rule is enabled.
+ * Always one line, always in the same place.
  *
  * @param array<string, mixed> $d result of fact_eq_load()
  */
@@ -659,9 +662,13 @@ function fact_eq_render_status(array $d): string
     $live     = is_array($d['live'] ?? null) ? count($d['live']) : 0;
     $upcoming = is_array($d['upcoming'] ?? null) ? count($d['upcoming']) : 0;
 
-    if (fact_eq_stats($d)['overdue'] > 0) {
+    $overdue = fact_eq_stats($d)['overdue'];
+    if ($overdue > 0 && BookingSchedule::overdueBlock()) {
         return '<span class="fact-sub-alert" title="Return your overdue equipment before you can borrow again.">'
             . fact_icon('block') . '<span>Borrowing blocked &middot; overdue item</span></span>';
+    }
+    if ($overdue > 0) {
+        return fact_h($overdue . ' overdue ' . ($overdue === 1 ? 'item' : 'items'));
     }
     if ($live + $upcoming === 0) {
         return 'Nothing borrowed right now';
@@ -726,7 +733,7 @@ function fact_eq_render_history_rows(array $d, string $rootUrl): string
         $note  = '';
         if ($status === 'Returned' && fact_i($it, 'returned_ts') > 0) {
             $ret   = (new DateTimeImmutable('@' . fact_i($it, 'returned_ts')))->setTimezone($tz);
-            $when2 = 'Returned ' . fact_day_label($now, $ret, false) . ', ' . $ret->format('g:i A');
+            $when2 = 'Returned ' . fact_day_label($now, $ret, false) . ' · ' . $ret->format('g:i A');
             // Judged against when it was ORIGINALLY due: an extension never makes a late return look on time
             if (fact_i($it, 'returned_ts') > fact_i($it, 'late_base_ts')) {
                 $note = 'Returned late';
@@ -759,7 +766,6 @@ function fact_eq_render_history_rows(array $d, string $rootUrl): string
             . '<td data-label="When"><span class="fact-when">' . fact_h($range) . '</span>'
             . ($when2 !== '' ? '<span class="fact-row-sub">' . fact_h($when2) . '</span>' : '') . '</td>'
             . '<td data-label="Status" class="fact-col-status">' . fact_status_chip($status) . '</td>'
-            . '<td data-label="Action" class="fact-col-action"></td>'
             . '</tr>';
     }
     return $html;
@@ -868,7 +874,7 @@ function fact_eq_todo(array $d): array
             }
             $day  = fact_day_label($now, new DateTimeImmutable(fact_s($first, 'start_date'), $tz));
             $day  = in_array($day, ['Today', 'Tomorrow'], true) ? strtolower($day) : $day;
-            $when = 'starts ' . $day . (fact_s($first, 'start_time') !== '' ? ', ' . fact_time(fact_s($first, 'start_time')) : '');
+            $when = 'starts ' . $day . (fact_s($first, 'start_time') !== '' ? ' · ' . fact_time(fact_s($first, 'start_time')) : '');
         }
         $out[] = fact_todo_item(
             'equipment', 3, 'ok', 'qr_code_2',

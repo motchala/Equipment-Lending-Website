@@ -135,182 +135,494 @@ if ($is_ajax) {
     <link rel="icon" type="image/png" sizes="192x192" href="../shared/assets/images/favicon-192.png">
     <link rel="apple-touch-icon" href="../shared/assets/images/apple-touch-icon.png">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
     <style nonce="<?= $csp_nonce ?>">
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
         body {
             font-family: Inter, sans-serif;
             background: #f5f0f0;
             min-height: 100vh;
+            /* On mobile: stack vertically, no centering flex so sticky footer works */
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ── Page header ────────────────────────────────────────────── */
+        .page-header {
+            background: #600302;
+            color: #fff;
+            padding: 1.25rem 1rem 1rem;
+            display: flex;
+            align-items: flex-start;
+            gap: .75rem;
+        }
+        .page-header .header-icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: 2rem;
+            line-height: 1;
+            flex-shrink: 0;
+            margin-top: .1rem;
+        }
+        .page-header .header-text h1 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            line-height: 1.2;
+        }
+        .page-header .header-text p {
+            font-size: .82rem;
+            opacity: .85;
+            margin-top: .2rem;
+        }
+
+        /* ── Scrollable content area ────────────────────────────────── */
+        .page-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 1rem 1rem 0;
+            /* Bottom padding added dynamically via JS / or just pad enough for sticky bar */
+            padding-bottom: 5rem;
+        }
+
+        /* ── Status pill row under header ───────────────────────────── */
+        .status-bar {
             display: flex;
             align-items: center;
-            justify-content: center;
-            padding: 1.5rem;
+            gap: .5rem;
+            margin-bottom: .9rem;
+            flex-wrap: wrap;
         }
-        .card {
-            background: #fff;
-            border-radius: 20px;
-            padding: 2.5rem;
-            max-width: 540px;
-            width: 92%;
-            box-shadow: 0 4px 24px rgba(0, 0, 0, 0.1);
-        }
-        .badge {
-            display: inline-block;
-            padding: 3px 12px;
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: .3rem;
+            padding: .28rem .75rem;
             border-radius: 20px;
             font-size: .75rem;
             font-weight: 600;
-            margin-bottom: 12px;
         }
-        .badge--green  { background: #e8f5e9; color: #2e7d32; }
-        .badge--blue   { background: #e3f2fd; color: #1565c0; }
-        .badge--red    { background: #fdecea; color: #b71c1c; }
-        h2 { font-size: 1.15rem; color: #1a1a1a; margin-bottom: .3rem; }
-        .sub { font-size: .84rem; color: #666; margin-bottom: 1.25rem; }
-        .item-list {
-            border: 1px solid #e5e7eb;
-            border-radius: 12px;
+        .pill .pill-icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: .95rem;
+            line-height: 1;
+        }
+        .pill--green  { background: #e8f5e9; color: #2e7d32; }
+        .pill--amber  { background: #fff3cd; color: #856404; }
+        .pill--red    { background: #fdecea; color: #b71c1c; }
+        .pill--blue   { background: #e3f2fd; color: #1565c0; }
+
+        /* ── Info block (borrower / room / schedule) ─────────────────── */
+        .info-block {
+            background: #fff;
+            border-radius: 14px;
+            border: 1px solid #ede5e5;
             overflow: hidden;
-            margin-bottom: 1rem;
+            margin-bottom: .9rem;
         }
-        .item-row {
+        .info-row {
+            display: flex;
+            align-items: flex-start;
+            gap: .6rem;
+            padding: .7rem 1rem;
+            border-bottom: 1px solid #f3eded;
+        }
+        .info-row:last-child { border-bottom: none; }
+        .info-icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: 1.15rem;
+            color: #800000;
+            flex-shrink: 0;
+            margin-top: .1rem;
+            line-height: 1;
+        }
+        .info-label {
+            font-size: .72rem;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: .03em;
+            line-height: 1;
+            margin-bottom: .15rem;
+        }
+        .info-value {
+            font-size: .9rem;
+            font-weight: 500;
+            color: #1a1a1a;
+            line-height: 1.35;
+        }
+
+        /* ── Notice banner ───────────────────────────────────────────── */
+        .notice {
+            display: flex;
+            align-items: flex-start;
+            gap: .6rem;
+            font-size: .84rem;
+            color: #856404;
+            background: #fff8e1;
+            border: 1px solid #ffe69c;
+            border-radius: 10px;
+            padding: .75rem 1rem;
+            margin-bottom: .9rem;
+        }
+        .notice .notice-icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: 1.1rem;
+            flex-shrink: 0;
+            margin-top: .05rem;
+            line-height: 1;
+        }
+
+        /* ── Item list ───────────────────────────────────────────────── */
+        .section-label {
+            font-size: .72rem;
+            font-weight: 600;
+            color: #888;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            margin-bottom: .4rem;
+        }
+        .item-list {
+            display: flex;
+            flex-direction: column;
+            gap: .5rem;
+            margin-bottom: .6rem;
+        }
+        .item-card {
+            background: #fff;
+            border-radius: 12px;
+            border: 1px solid #ede5e5;
             display: flex;
             align-items: center;
             gap: .75rem;
-            padding: .8rem 1rem;
-            background: #fff;
-            border-bottom: 1px solid #f0f0f0;
+            padding: .85rem 1rem;
             cursor: pointer;
+            transition: border-color .15s;
         }
-        .item-row:last-child { border-bottom: none; }
-        .item-row:nth-child(even) { background: #fafafa; }
-        .item-row input[type=checkbox] {
-            width: 18px; height: 18px;
+        .item-card:active { background: #faf7f7; }
+        .item-card.is-locked { cursor: default; opacity: .78; }
+        .item-card input[type=checkbox] {
+            width: 20px;
+            height: 20px;
             accent-color: #800000;
             flex-shrink: 0;
             cursor: pointer;
         }
-        .item-info { flex: 1; }
-        .item-name { font-size: .94rem; font-weight: 600; color: #1a1a1a; }
-        .item-qty  { font-size: .78rem; color: #888; margin-top: 1px; }
-        .item-chip {
-            font-size: .75rem;
-            background: #fff3cd;
-            color: #856404;
-            padding: 2px 10px;
-            border-radius: 12px;
+        .item-info { flex: 1; min-width: 0; }
+        .item-name {
+            font-size: .95rem;
+            font-weight: 600;
+            color: #1a1a1a;
             white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
-        .hint { font-size: .8rem; color: #888; margin-bottom: 1.25rem; }
+        .item-qty {
+            font-size: .78rem;
+            color: #888;
+            margin-top: .15rem;
+        }
+        .status-chip {
+            font-size: .72rem;
+            font-weight: 600;
+            padding: .25rem .65rem;
+            border-radius: 20px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .chip--approved { background: #e8f5e9; color: #2e7d32; }
+        .chip--waiting  { background: #fff3cd; color: #856404; }
+
+        .items-meta {
+            font-size: .78rem;
+            color: #888;
+            margin-bottom: .9rem;
+        }
+        .hint {
+            font-size: .82rem;
+            color: #666;
+            margin-bottom: .9rem;
+            line-height: 1.5;
+        }
+
+        /* ── Result message ──────────────────────────────────────────── */
+        .result {
+            font-size: .9rem;
+            text-align: center;
+            font-weight: 600;
+            padding: .5rem 0;
+        }
+        .result.ok  { color: #2e7d32; }
+        .result.bad { color: #b71c1c; }
+
+        /* ── Sticky footer action bar ────────────────────────────────── */
+        .action-bar {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: #fff;
+            border-top: 1px solid #ede5e5;
+            padding: .75rem 1rem;
+            padding-bottom: calc(.75rem + env(safe-area-inset-bottom, 0px));
+            display: flex;
+            flex-direction: column;
+            gap: .5rem;
+            z-index: 100;
+        }
         .btn-primary {
             width: 100%;
             background: #600302;
             color: #fff;
             border: none;
-            padding: .85rem;
+            padding: .9rem;
             border-radius: 10px;
             font-size: 1rem;
             font-weight: 600;
             cursor: pointer;
             transition: background .15s;
+            font-family: Inter, sans-serif;
         }
-        .btn-primary:hover { background: #800000; }
+        .btn-primary:hover  { background: #800000; }
+        .btn-primary:active { background: #4a0201; }
+        .btn-primary:disabled { opacity: .6; cursor: default; }
         .back-link {
-            display: block;
             text-align: center;
-            margin-top: .75rem;
             font-size: .84rem;
             color: #600302;
             text-decoration: none;
+            padding: .2rem 0;
         }
         .back-link:hover { text-decoration: underline; }
-        .who { font-size: .84rem; color: #444; background: #faf7f7; border: 1px solid #efe6e6; border-radius: 12px; padding: .7rem 1rem; margin-bottom: 1rem; line-height: 1.6; }
-        .who b { color: #1a1a1a; }
-        .badge--amber  { background: #fff3cd; color: #856404; }
-        .item-row.is-locked { cursor: default; opacity: .85; }
-        .item-chip.is-ok { background: #e8f5e9; color: #2e7d32; }
-        .total { font-size: .8rem; color: #666; margin-bottom: 1rem; }
-        .notice { font-size: .84rem; color: #856404; background: #fff8e1; border: 1px solid #ffe69c; border-radius: 10px; padding: .75rem 1rem; margin-bottom: 1rem; }
-        .result { margin-top: .9rem; font-size: .9rem; text-align: center; font-weight: 600; }
-        .result.ok  { color: #2e7d32; }
-        .result.bad { color: #b71c1c; }
-        .error-state { text-align: center; }
-        .error-state h2 { color: #b71c1c; margin-bottom: .5rem; }
-        .error-state p  { color: #555; margin-bottom: 1.25rem; }
+
+        /* ── Error / empty state ─────────────────────────────────────── */
+        .error-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            padding: 2rem 1rem;
+            gap: .75rem;
+        }
+        .error-icon {
+            font-family: 'Material Symbols Outlined';
+            font-size: 3.5rem;
+            color: #c62828;
+            line-height: 1;
+        }
+        .error-state h2 { font-size: 1.1rem; color: #b71c1c; }
+        .error-state p  { font-size: .88rem; color: #555; line-height: 1.6; }
+        .error-state .note { font-size: .78rem; color: #aaa; }
+        .btn-outline {
+            display: inline-block;
+            padding: .7rem 1.75rem;
+            border: 2px solid #600302;
+            color: #600302;
+            border-radius: 10px;
+            text-decoration: none;
+            font-weight: 600;
+            font-size: .9rem;
+            margin-top: .25rem;
+        }
+        .btn-outline:hover { background: #faf0f0; }
+
+        /* ── Desktop: center card when wide ────────────────────────────── */
+        @media (min-width: 600px) {
+            body {
+                align-items: center;
+                justify-content: flex-start;
+                padding: 2rem 1rem;
+            }
+            .page-wrapper {
+                background: #fff;
+                border-radius: 20px;
+                box-shadow: 0 4px 24px rgba(0,0,0,.1);
+                overflow: hidden;
+                width: 100%;
+                max-width: 540px;
+                margin: 0 auto;
+                display: flex;
+                flex-direction: column;
+            }
+            .page-content {
+                padding-bottom: 1rem;
+            }
+            .action-bar {
+                position: static;
+                border-top: 1px solid #f0f0f0;
+                border-radius: 0 0 20px 20px;
+            }
+        }
     </style>
 </head>
 <body>
-<div class="card">
+<div class="page-wrapper">
+
 <?php if (empty($items)): ?>
-    <div class="error-state">
-        <span class="badge badge--red">Already Claimed</span>
-        <h2>Nothing left to claim</h2>
-        <p>All items linked to this QR code have already been handed over, or this code is no longer valid.</p>
-        <p style="font-size:.82rem;color:#aaa;margin-top:.5rem;">If some items are still pending, ask the faculty to open My Activity — each remaining item will show its own Claim QR.</p>
-        <a href="../admin-dashboard.php" class="btn-primary" style="display:inline-block;width:auto;padding:.7rem 2rem;text-decoration:none;margin-top:1rem;">Back to Dashboard</a>
-    </div>
-<?php else: ?>
-    <span class="badge <?= $approved_n > 0 ? 'badge--green' : 'badge--amber' ?>"><?= $approved_n > 0 ? 'Claim Checklist' : 'Waiting for approval' ?></span>
-    <h2>Request details</h2>
-    <p class="sub">Review what was requested before handing anything over.</p>
-
-    <div class="who">
-        <?php if ($collector !== '' && $collector_role === 'pickup'): ?>
-            <div><b>Borrowed by (faculty):</b> <?= htmlspecialchars($borrower) ?></div>
-            <div><b>Pick-up by (student):</b> <?= htmlspecialchars($collector) ?></div>
-        <?php elseif ($collector !== ''): ?>
-            <div><b>Requested by:</b> <?= htmlspecialchars($collector) ?></div>
-            <div><b>Faculty:</b> <?= htmlspecialchars($borrower) ?></div>
-        <?php else: ?>
-            <div><b>Borrower:</b> <?= htmlspecialchars($borrower) ?></div>
-        <?php endif; ?>
-        <?php if ($room_label !== ''): ?><div><b>Room:</b> <?= htmlspecialchars($room_label) ?></div><?php endif; ?>
-        <?php if ($borrow_start !== ''): ?><div><b>Borrow:</b> <?= htmlspecialchars($borrow_start) ?><?= $return_by !== '' ? ' → ' . htmlspecialchars($return_by) : '' ?></div><?php endif; ?>
-    </div>
-
-    <?php if ($waiting_n > 0): ?>
-        <div class="notice"><?= $approved_n > 0
-            ? 'Some items are still waiting for admin approval. Only the approved items can be handed over now.'
-            : 'This request is still waiting for admin approval. Approve it first (use Scan QR in the admin dashboard, or the Equipment requests list), then hand the items over.' ?></div>
-    <?php endif; ?>
-
-    <form id="claimForm" method="POST" action="../equipment-booking/api/partial-claim.php">
-        <?= csrf_field() ?>
-        <input type="hidden" name="token" value="<?= htmlspecialchars($token) ?>">
-
-        <div class="item-list">
-            <?php foreach ($items as $item): $q = max(1, (int)($item['borrow_qty'] ?? 1)); ?>
-            <?php if ($item['status'] === 'Approved'): ?>
-            <label class="item-row">
-                <input type="checkbox" name="give_qty[<?= (int)$item['id'] ?>]" value="<?= $q ?>" checked>
-                <div class="item-info">
-                    <div class="item-name"><?= htmlspecialchars($item['equipment_name']) ?></div>
-                    <div class="item-qty">Qty: <?= $q ?></div>
-                </div>
-                <span class="item-chip is-ok">Approved</span>
-            </label>
-            <?php else: ?>
-            <div class="item-row is-locked">
-                <div class="item-info">
-                    <div class="item-name"><?= htmlspecialchars($item['equipment_name']) ?></div>
-                    <div class="item-qty">Qty: <?= $q ?></div>
-                </div>
-                <span class="item-chip">Waiting</span>
-            </div>
-            <?php endif; ?>
-            <?php endforeach; ?>
+    <!-- ── Empty / error state ── -->
+    <div class="page-header">
+        <span class="header-icon">inventory_2</span>
+        <div class="header-text">
+            <h1>Claim Checklist</h1>
+            <p>PUPSync Equipment Lending</p>
         </div>
-        <p class="total"><?= count($items) ?> item<?= count($items) === 1 ? '' : 's' ?> · <?= $units_n ?> unit<?= $units_n === 1 ? '' : 's' ?> requested</p>
+    </div>
+    <div class="page-content">
+        <div class="error-state">
+            <span class="error-icon">error_outline</span>
+            <h2>Nothing left to claim</h2>
+            <p>All items linked to this QR code have already been handed over, or this code is no longer valid.</p>
+            <p class="note">If some items are still pending, ask the faculty to open My Activity — each remaining item will show its own Claim QR.</p>
+            <a href="../admin-dashboard.php" class="btn-outline">Back to Dashboard</a>
+        </div>
+    </div>
 
-        <?php if ($approved_n > 0): ?>
-        <p class="hint">Tick every item you are physically handing over right now. Unticked items stay <em>Approved</em> and can be claimed later.</p>
-        <button type="submit" class="btn-primary" id="claimBtn">Confirm Handover</button>
+<?php else: ?>
+    <!-- ── Page header ── -->
+    <div class="page-header">
+        <span class="header-icon">inventory_2</span>
+        <div class="header-text">
+            <h1>Claim Checklist</h1>
+            <p>Confirm items being handed over</p>
+        </div>
+    </div>
+
+    <div class="page-content">
+
+        <!-- Status pill -->
+        <div class="status-bar">
+            <?php if ($approved_n > 0): ?>
+                <span class="pill pill--green"><span class="pill-icon">check_circle</span> <?= $approved_n ?> Approved</span>
+            <?php endif; ?>
+            <?php if ($waiting_n > 0): ?>
+                <span class="pill pill--amber"><span class="pill-icon">schedule</span> <?= $waiting_n ?> Waiting</span>
+            <?php endif; ?>
+        </div>
+
+        <!-- Borrower / room / schedule info block -->
+        <div class="info-block">
+            <?php if ($collector !== '' && $collector_role === 'pickup'): ?>
+                <div class="info-row">
+                    <span class="info-icon">person</span>
+                    <div>
+                        <div class="info-label">Borrowed by (Faculty)</div>
+                        <div class="info-value"><?= htmlspecialchars($borrower) ?></div>
+                    </div>
+                </div>
+                <div class="info-row">
+                    <span class="info-icon">person</span>
+                    <div>
+                        <div class="info-label">Pick-up by (Student)</div>
+                        <div class="info-value"><?= htmlspecialchars($collector) ?></div>
+                    </div>
+                </div>
+            <?php elseif ($collector !== ''): ?>
+                <div class="info-row">
+                    <span class="info-icon">person</span>
+                    <div>
+                        <div class="info-label">Requested by</div>
+                        <div class="info-value"><?= htmlspecialchars($collector) ?></div>
+                    </div>
+                </div>
+                <div class="info-row">
+                    <span class="info-icon">badge</span>
+                    <div>
+                        <div class="info-label">Faculty</div>
+                        <div class="info-value"><?= htmlspecialchars($borrower) ?></div>
+                    </div>
+                </div>
+            <?php else: ?>
+                <div class="info-row">
+                    <span class="info-icon">person</span>
+                    <div>
+                        <div class="info-label">Borrower</div>
+                        <div class="info-value"><?= htmlspecialchars($borrower) ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($room_label !== ''): ?>
+                <div class="info-row">
+                    <span class="info-icon">meeting_room</span>
+                    <div>
+                        <div class="info-label">Room</div>
+                        <div class="info-value"><?= htmlspecialchars($room_label) ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($borrow_start !== ''): ?>
+                <div class="info-row">
+                    <span class="info-icon">schedule</span>
+                    <div>
+                        <div class="info-label">Borrow period</div>
+                        <div class="info-value"><?= htmlspecialchars($borrow_start) ?><?= $return_by !== '' ? ' → ' . htmlspecialchars($return_by) : '' ?></div>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Warning notice when some items are waiting -->
+        <?php if ($waiting_n > 0): ?>
+            <div class="notice">
+                <span class="notice-icon">warning</span>
+                <span><?= $approved_n > 0
+                    ? 'Some items are still waiting for admin approval. Only approved items can be handed over now.'
+                    : 'This request is still waiting for admin approval. Approve it first (use Scan QR in the admin dashboard, or the Equipment requests list), then hand the items over.' ?></span>
+            </div>
         <?php endif; ?>
-    </form>
-    <div id="claimResult" class="result" role="status"></div>
-    <a href="../admin-dashboard.php" class="back-link">Cancel — Back to Dashboard</a>
+
+        <!-- Item checklist -->
+        <form id="claimForm" method="POST" action="../equipment-booking/api/partial-claim.php">
+            <?= csrf_field() ?>
+            <input type="hidden" name="token" value="<?= htmlspecialchars($token) ?>">
+
+            <p class="section-label">Items</p>
+            <div class="item-list">
+                <?php foreach ($items as $item): $q = max(1, (int)($item['borrow_qty'] ?? 1)); ?>
+                    <?php if ($item['status'] === 'Approved'): ?>
+                        <label class="item-card">
+                            <input type="checkbox" name="give_qty[<?= (int)$item['id'] ?>]" value="<?= $q ?>" checked>
+                            <div class="item-info">
+                                <div class="item-name"><?= htmlspecialchars($item['equipment_name']) ?></div>
+                                <div class="item-qty">Qty: <?= $q ?></div>
+                            </div>
+                            <span class="status-chip chip--approved">Approved</span>
+                        </label>
+                    <?php else: ?>
+                        <div class="item-card is-locked">
+                            <div class="item-info">
+                                <div class="item-name"><?= htmlspecialchars($item['equipment_name']) ?></div>
+                                <div class="item-qty">Qty: <?= $q ?></div>
+                            </div>
+                            <span class="status-chip chip--waiting">Waiting</span>
+                        </div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            </div>
+
+            <p class="items-meta"><?= count($items) ?> item<?= count($items) === 1 ? '' : 's' ?> · <?= $units_n ?> unit<?= $units_n === 1 ? '' : 's' ?> requested</p>
+
+            <?php if ($approved_n > 0): ?>
+                <p class="hint">Tick every item you are physically handing over right now. Unticked items stay <em>Approved</em> and can be claimed later.</p>
+            <?php endif; ?>
+
+        </form><!-- form ends here; button is in action-bar below and targets this form via form= -->
+
+        <div id="claimResult" class="result" role="status"></div>
+
+    </div><!-- .page-content -->
+
+    <!-- Sticky action bar -->
+    <div class="action-bar">
+        <?php if ($approved_n > 0): ?>
+            <button type="submit" class="btn-primary" id="claimBtn" form="claimForm">Confirm Handover</button>
+        <?php endif; ?>
+        <a href="../admin-dashboard.php" class="back-link">Cancel — Back to Dashboard</a>
+    </div>
+
 <?php endif; ?>
-</div>
+
+</div><!-- .page-wrapper -->
+
 <script nonce="<?= $csp_nonce ?>">
 (function () {
     var form = document.getElementById('claimForm');

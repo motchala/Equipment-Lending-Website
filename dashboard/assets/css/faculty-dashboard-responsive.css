@@ -1186,16 +1186,7 @@ html {
         align-self: center;
     }
 
-    /* The Action cell only takes room when it holds a button */
-    #panel-activity .fact-table td.fact-col-action {
-        grid-column: 1 / -1;
-        width: auto;
-        text-align: left;
-    }
-
-    #panel-activity .fact-table td.fact-col-action:empty {
-        display: none;
-    }
+    /* The Action cell only takes room when it holds a button — column removed */
 
     /* A long date range wraps instead of running under the status pill */
     #panel-activity .fact-when {
@@ -1265,7 +1256,6 @@ html {
     #panel-activity .fact-tools,
     #panel-activity .fact-pager,
     #panel-activity .fact-card-foot,
-    #panel-activity .fact-col-action,
     #panel-activity .fact-item-actions {
         display: none !important;
     }

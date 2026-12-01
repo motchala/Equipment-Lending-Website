@@ -27,8 +27,11 @@
         $eq_loan_rows    = [];
         $eq_loan_overdue = 0;
         $eq_loan_q = mysqli_query($conn, "SELECT r.*,
-                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = r.equipment_name LIMIT 1) AS item_condition
+                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = r.equipment_name LIMIT 1) AS item_condition,
+                            rm.room_name, b.building_key, b.name AS building_name
                         FROM tbl_requests r
+                        LEFT JOIN tbl_rooms     rm ON rm.room_id     = r.room_id
+                        LEFT JOIN tbl_buildings b  ON b.building_id  = rm.building_id
                         WHERE r.status IN ('Approved','On Loan','Overdue')
                           AND NOT COALESCE((r.status = 'Approved'
                                 AND COALESCE(r.booking_mode, '') = 'future'
@@ -107,8 +110,11 @@
         // Returned history for the Returned / All tabs (newest first, last 100)
         $eq_ret_rows = [];
         $eq_ret_q = mysqli_query($conn, "SELECT r.*,
-                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = r.equipment_name LIMIT 1) AS item_condition
+                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = r.equipment_name LIMIT 1) AS item_condition,
+                            rm.room_name, b.building_key, b.name AS building_name
                         FROM tbl_requests r
+                        LEFT JOIN tbl_rooms     rm ON rm.room_id     = r.room_id
+                        LEFT JOIN tbl_buildings b  ON b.building_id  = rm.building_id
                         WHERE r.status = 'Returned'
                         ORDER BY COALESCE(r.returned_at, r.return_date) DESC, r.id DESC
                         LIMIT 100");
@@ -122,8 +128,11 @@
         $eq_ret_total  = count($eq_ret_rows);
         // Waiting (Pending Review) rows. Rows that came with a request letter come first.
         $eq_wait_sql = "SELECT tbl_requests.*,
-                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = tbl_requests.equipment_name LIMIT 1) AS item_condition
+                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = tbl_requests.equipment_name LIMIT 1) AS item_condition,
+                            rm.room_name, b.building_key, b.name AS building_name
                         FROM tbl_requests
+                        LEFT JOIN tbl_rooms     rm ON rm.room_id     = tbl_requests.room_id
+                        LEFT JOIN tbl_buildings b  ON b.building_id  = rm.building_id
                         WHERE tbl_requests.status = 'Waiting'";
         $eq_wait_sql .= " ORDER BY tbl_requests.request_date DESC";
         $eq_wait_with = [];
@@ -144,8 +153,11 @@
         // until their start time (then they move to Active) and an admin can cancel / revoke them.
         $eq_sched_rows = [];
         $eq_sched_q = mysqli_query($conn, "SELECT tbl_requests.*,
-                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = tbl_requests.equipment_name LIMIT 1) AS item_condition
+                            (SELECT i.`condition` FROM tbl_inventory i WHERE i.item_name = tbl_requests.equipment_name LIMIT 1) AS item_condition,
+                            rm.room_name, b.building_key, b.name AS building_name
                         FROM tbl_requests
+                        LEFT JOIN tbl_rooms     rm ON rm.room_id     = tbl_requests.room_id
+                        LEFT JOIN tbl_buildings b  ON b.building_id  = rm.building_id
                         WHERE tbl_requests.status = 'Approved'
                           AND COALESCE(tbl_requests.booking_mode, '') = 'future'
                           AND TIMESTAMP(tbl_requests.borrow_date, COALESCE(tbl_requests.borrow_time, '00:00:00')) > '{$eq_now}'
@@ -684,6 +696,9 @@
                                     $lqty  = max(1, (int)($r['borrow_qty'] ?? 1));
                                     $ltype = ps_submitted_as_label($r['submitted_as'] ?? '');
                                     $lst   = $r['_state'];
+                                    $lrequested = !empty($r['request_date'])
+                                        ? new DateTimeImmutable((string)$r['request_date'], $eq_tz)
+                                        : null;
                                     $ldec  = $lst === 'returned'
                                         ? ($eq_loan_dec[(int)$r['id']]['returned'] ?? null)
                                         : ($eq_loan_dec[(int)$r['id']]['approved'] ?? null);
@@ -727,7 +742,7 @@
                                         data-batch-id="<?php echo htmlspecialchars((string)($r['batch_id'] ?? ''), ENT_QUOTES); ?>"
                                         data-status="<?php echo $lst === 'scheduled' ? 'Scheduled' : htmlspecialchars($r['status']); ?>"
                                         data-loan-state="<?php echo $lst; ?>"
-                                        data-submitted-ts="<?php echo !empty($r['request_date']) ? strtotime($r['request_date']) : 0; ?>"
+                                        data-submitted-ts="<?php echo $lrequested ? $lrequested->getTimestamp() : 0; ?>"
                                         data-due-ts="<?php echo (int)$r['_due_ts']; ?>"
                                         data-start-label="<?php echo htmlspecialchars($lstart_lbl); ?>"
                                         data-due-label="<?php echo htmlspecialchars($ldue_lbl); ?>"
@@ -742,8 +757,23 @@
                                         data-equipment="<?php echo htmlspecialchars($r['equipment_name']); ?>"
                                         data-qty="<?php echo $lqty; ?>"
                                         data-instructor="<?php echo htmlspecialchars($r['instructor']); ?>"
-                                        data-room="<?php echo htmlspecialchars($r['room']); ?>"
-                                        data-submitted="<?php echo date('M d, Y g:i A', strtotime($r['request_date'])); ?>"
+                                        data-room="<?php
+                                            $lroom_name = trim((string)($r['room_name'] ?? ''));
+                                            $lbuilding_key  = trim((string)($r['building_key'] ?? ''));
+                                            $lbuilding_name = trim((string)($r['building_name'] ?? ''));
+                                            $lbuilding_labels = [
+                                                'main-building-a' => 'Building A (Old)',
+                                                'main-building-b' => 'Building B (New)',
+                                                'cite-main'       => 'Building C (CITE)',
+                                            ];
+                                            $lbuilding_display = $lbuilding_labels[$lbuilding_key] ?? $lbuilding_name;
+                                            if ($lroom_name !== '') {
+                                                echo htmlspecialchars($lroom_name . ($lbuilding_display !== '' ? ' · ' . $lbuilding_display : ''));
+                                            } else {
+                                                echo htmlspecialchars(trim((string)($r['room'] ?? '')));
+                                            }
+                                        ?>"
+                                        data-submitted="<?php echo $lrequested ? htmlspecialchars($lrequested->format('M d, Y g:i A'), ENT_QUOTES) : ''; ?>"
                                         data-date-needed="<?php echo date('M d, Y', strtotime($r['borrow_date'])) . ($lbt !== '' ? ' · ' . $lbt : ''); ?>"
                                         data-return-date="<?php echo htmlspecialchars($r['return_date']); ?>"
                                         data-return-date-display="<?php echo date('M d, Y', strtotime($r['return_date'])); ?>"
@@ -796,8 +826,8 @@
                                         </td>
                                         <td data-col="col3">
                                             <?php if ($lst === 'waiting' || $lst === 'scheduled'): ?>
-                                                <div class="eq-when"><?php echo date('M d', strtotime($r['request_date'])); ?></div>
-                                                <div class="eq-cell-sub"><?php echo date('g:i A', strtotime($r['request_date'])); ?></div>
+                                                <div class="eq-when"><?php echo $lrequested ? $lrequested->format('M d') : '&mdash;'; ?></div>
+                                                <div class="eq-cell-sub"><?php echo $lrequested ? $lrequested->format('g:i A') : '&mdash;'; ?></div>
                                             <?php else: ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['borrow_date'])); ?></div>
                                                 <div class="eq-cell-sub"><?php echo $lbt !== '' ? $lbt : '&mdash;'; ?></div>
