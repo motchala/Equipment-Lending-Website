@@ -15,14 +15,14 @@
      - right after you borrow, reserve, cancel or extend (the page's own events)
      - when an admin decision or a timer changes a request / reservation
      - when the Home tab is opened or the browser tab becomes visible again
-     - every 20 s while Home is on screen
-   No inline handlers (the page's CSP forbids them); a failed refresh is silent.
+     - immediately on load, then every 10 s while Home is on screen
+   No inline handlers (the page's CSP forbids them); failed refreshes are logged once and never disturb the screen.
 ================================================================ */
 (function () {
     'use strict';
 
     var API = 'dashboard/api/faculty-home.php';
-    var EVERY_MS = 20000;
+    var EVERY_MS = 10000;
     var panel = document.getElementById('panel-home');
     if (!panel) return;
 
@@ -30,6 +30,7 @@
     var busy = false;
     var dirty = false;      /* something changed while Home was hidden or a refresh was running */
     var debounce = null;
+    var lastFailureLogged = false;
 
     function isOpen() {
         return panel.classList.contains('active') && !document.hidden;
@@ -65,11 +66,23 @@
         busy = true;
         dirty = false;
         fetch(API, { credentials: 'same-origin', cache: 'no-store', headers: { 'Accept': 'application/json' } })
-            .then(function (r) { return r.ok ? r.json() : null; })
-            .then(function (data) {
-                if (data && data.ok && typeof data.html === 'string') apply(data.html);
+            .then(function (r) {
+                if (!r.ok) throw new Error('Home refresh failed: HTTP ' + r.status);
+                return r.json();
             })
-            .catch(function () { /* a failed refresh must never disturb the screen */ })
+            .then(function (data) {
+                if (!data || !data.ok || typeof data.html !== 'string') {
+                    throw new Error('Home refresh returned an invalid response.');
+                }
+                apply(data.html);
+                lastFailureLogged = false;
+            })
+            .catch(function (error) {
+                if (!lastFailureLogged) {
+                    console.error('[PUPSync] Could not refresh the faculty dashboard.', error);
+                    lastFailureLogged = true;
+                }
+            })
             .then(function () {
                 busy = false;
                 if (dirty && isOpen()) schedule(400);
@@ -96,5 +109,6 @@
     document.addEventListener('visibilitychange', function () { if (!document.hidden) schedule(0); });
     window.addEventListener('online', function () { schedule(0); });
 
+    if (isOpen()) refresh();
     setInterval(function () { if (isOpen()) refresh(); }, EVERY_MS);
 })();
