@@ -26,6 +26,7 @@
 | `2026_11_default_loan_and_extension.sql` | Sets default `max_borrow_days = 3` and `max_extensions = 1` in `tbl_arbitration_config` | No | ✓ | ✓ |
 | `2026_11_condition_from_qty.sql` | Reconciles `tbl_inventory.condition` with the quantity-based derivation rule (0=For Repair, 1–3=Fair, 4+=Good) | No | — | — |
 | `2026_11_default_items_per_borrower.sql` | Sets default `max_items_per_borrower = 5` in `tbl_arbitration_config`, only if it is still at the old default of 3 | No | — | — |
+| `2026_12_enable_overdue_block.sql` | Enables the overdue-borrower block in `tbl_arbitration_config` | No | — | — |
 
 ---
 
