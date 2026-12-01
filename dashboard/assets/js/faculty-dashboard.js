@@ -744,6 +744,8 @@
     let notifActiveCat = 'all';
     let notifItems = (window.FNOTIF_DATA && Array.isArray(window.FNOTIF_DATA.notifications))
         ? window.FNOTIF_DATA.notifications.slice() : [];
+    // Keep a page-lifetime baseline so a notification that temporarily leaves the feed is not toasted twice.
+    const notifToastSeenKeys = new Set(notifItems.map(n => n && n.key).filter(Boolean));
     let notifSelectMode = false;
     let notifPendingConfirm = null;   // { keys: [...], text: '...' } while the delete strip is open
     let notifLastAnchor = null;       // last clicked key, for shift-click range select
@@ -832,8 +834,12 @@
             .then(j => {
                 if (notifBusy > 0) return;   // an action started while this was in flight — its result is newer
                 notifConnectionIssue = '';
-                const oldKeys = new Set(notifItems.map(n => n.key));
-                const newNotifications = j.notifications.filter(n => !oldKeys.has(n.key));
+                const newNotifications = [];
+                j.notifications.forEach(n => {
+                    if (!n || !n.key) return;
+                    if (!notifToastSeenKeys.has(n.key)) newNotifications.push(n);
+                    notifToastSeenKeys.add(n.key);
+                });
                 notifItems = j.notifications;
                 const live = new Set(notifItems.map(n => n.key));
                 Array.from(notifExpanded).forEach(k => { if (!live.has(k)) notifExpanded.delete(k); });
