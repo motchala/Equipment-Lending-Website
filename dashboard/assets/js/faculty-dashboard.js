@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
     'use strict';
 
     const todayStr = new Date().toISOString().split('T')[0];
@@ -4278,7 +4278,7 @@
     /* ── AI reservation mini-form ───────────────────────────────── */
     //
     // Mini-form removed — replaced by conversational slot-filling.
-    // Reservation is now completed in-chat via showConfirmChips() → chat-reserve.php.
+    // Reservation is now completed in-chat via showConfirmChips() → reserve-confirm.php.
     // This stub prevents any legacy reference from throwing.
     //
     function showMiniForm(lastRow, prefill) {
@@ -4376,7 +4376,7 @@
 
             // Shared submit helper called with a resolved room_id and display label.
             var submitReservation = function (roomId, roomLabel) {
-                fetch('room-reservation/api/chat-reserve.php', {
+                fetch('room-reservation/api/reserve-confirm.php', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
