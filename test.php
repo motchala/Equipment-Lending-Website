@@ -2,17 +2,21 @@
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
 
-echo "Step 1: PHP works<br>";
+echo "DIR: " . __DIR__ . "<br>";
+echo "dirname(DIR): " . dirname(__DIR__) . "<br>";
 
-$env_path = __DIR__ . '/config/.env';
-$env_path2 = __DIR__ . '/.env';
-echo "config/.env exists: " . (file_exists($env_path) ? 'YES' : 'NO') . "<br>";
-echo "root .env exists: " . (file_exists($env_path2) ? 'YES' : 'NO') . "<br>";
+$paths = [
+    __DIR__ . '/.env',
+    dirname(__DIR__) . '/.env',
+    '/htdocs/.env',
+];
 
-echo "Step 2: Trying DB...<br>";
-$conn = @new mysqli('sql210.infinityfree.com', 'if0_43587001', 'vP5MfZBVu2MZgY', 'if0_43587001_pupsync');
-if ($conn->connect_error) {
-    echo "DB Error: " . $conn->connect_error . "<br>";
-} else {
-    echo "DB connected OK!<br>";
+foreach ($paths as $p) {
+    echo $p . " exists: " . (file_exists($p) ? 'YES' : 'NO') . "<br>";
 }
+
+echo "<br>Trying to load env.php...<br>";
+require_once __DIR__ . '/config/env.php';
+load_env();
+echo "DB_HOST: " . ($_ENV['DB_HOST'] ?? 'NOT SET') . "<br>";
+echo "DB_NAME: " . ($_ENV['DB_NAME'] ?? 'NOT SET') . "<br>";
