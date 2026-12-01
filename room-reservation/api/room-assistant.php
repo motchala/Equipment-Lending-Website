@@ -17,7 +17,7 @@ error_reporting(E_ALL);
  *   - Persist collected slots in $_SESSION['ai_slots'] across messages
  *   - After 2 unproductive exchanges, propose a complete booking
  *   - When all slots are filled, emit INTENT:slots_complete so JS shows confirm chips
- *   - Confirm chip calls chat-reserve.php directly — no mini-form, no page switch
+ *   - Confirm chip calls reserve-confirm.php directly — no mini-form, no page switch
  *
  * Depth: 2  →  config prefix: __DIR__ . '/../../config/…'
  */
@@ -427,7 +427,7 @@ $my_rooms_stmt->execute();
 $my_timetable_rooms = $my_rooms_stmt->get_result()->fetch_all(MYSQLI_ASSOC);
 $my_rooms_stmt->close();
 
-// IDs of this faculty's timetable rooms — used by chat-reserve.php check and AI rules
+// IDs of this faculty's timetable rooms — used by reserve-confirm.php check and AI rules
 $my_timetable_room_ids = array_column($my_timetable_rooms, 'room_id');
 
 // Filter timetable rooms to the campus the faculty selected (if campus slot is set)
@@ -1388,7 +1388,7 @@ $system_prompt .= $intent_gate;
 // When all 6 slots are confirmed and the faculty sends a plain "yes/ok/confirm",
 // bypass the AI entirely: refund the rate-limit entry and return intent_slots_complete
 // directly. This prevents the AI from replying "successfully booked" before
-// chat-reserve.php has actually been called.
+// reserve-confirm.php has actually been called.
 $confirm_words = [
     'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'confirm', 'book it',
     'book', 'sure', 'proceed', 'go ahead', 'do it', 'submit', 'reserve it',
@@ -1585,7 +1585,7 @@ if (str_contains($reply, 'INTENT:slots_complete')) {
     $intent_locked = true;
     $slot_attempts = 0;
     // Build the confirm payload with collected slot data
-    // The JS confirm chip will POST this to chat-reserve.php
+    // The JS confirm chip will POST this to reserve-confirm.php
 }
 
 // INTENT:slot_room:{id} — AI confirmed a specific room for the booking
@@ -1692,7 +1692,7 @@ $cancel_pick_options = array_map(fn($r) => [
     'time' => substr($r['start_time'], 0, 5) . ' – ' . substr($r['end_time'], 0, 5),
 ], $res_rows);
 
-// Slots payload for the confirm chip (sent to chat-reserve.php by JS)
+// Slots payload for the confirm chip (sent to reserve-confirm.php by JS)
 $slots_payload = $intent_slots_complete ? [
     'campus'    => $slots['campus']    ?? '',
     'date'      => $slots['date']      ?? '',
