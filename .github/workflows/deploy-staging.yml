@@ -18,7 +18,7 @@ jobs:
           server: ${{ secrets.FTP_HOST_STAGING }}
           username: ${{ secrets.FTP_USER_STAGING }}
           password: ${{ secrets.FTP_PASS_STAGING }}
-          protocol: ftp
+          protocol: ftps
           port: 21
           timeout: 180000
           log-level: verbose
