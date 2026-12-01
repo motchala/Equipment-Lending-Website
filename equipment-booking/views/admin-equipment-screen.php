@@ -21,6 +21,9 @@
         BookingSchedule::ensureSchema($conn);   // later-date booking columns (idempotent, same call the return handler uses)
         $eq_today        = date('Y-m-d');
         $eq_now          = date('Y-m-d H:i:s');   // Asia/Manila
+        $eq_now_ts       = time();
+        $eq_tz           = new DateTimeZone('Asia/Manila');
+        $eq_today_dt     = new DateTimeImmutable($eq_today, $eq_tz);
         $eq_loan_rows    = [];
         $eq_loan_overdue = 0;
         $eq_loan_q = mysqli_query($conn, "SELECT r.*,
@@ -33,13 +36,15 @@
                         ORDER BY r.return_date ASC, r.id ASC");
         if ($eq_loan_q) {
             while ($lr = mysqli_fetch_assoc($eq_loan_q)) {
-                $lr['_days']  = (int)floor((strtotime($eq_today) - strtotime($lr['return_date'])) / 86400);
+                $dueTime = !empty($lr['return_time']) ? $lr['return_time'] : '23:59:59';
+                $lr['_due_ts'] = (new DateTimeImmutable($lr['return_date'] . ' ' . $dueTime, $eq_tz))->getTimestamp();
+                $lr['_late_seconds'] = max(0, $eq_now_ts - $lr['_due_ts']);
                 if ($lr['status'] === 'Approved') {
                     // Approved but not yet claimed — show as "ready for pickup", never as overdue
                     $lr['_state'] = 'pickup';
-                } elseif ($lr['status'] === 'Overdue' || $lr['_days'] > 0) {
+                } elseif ($lr['status'] === 'Overdue' || $lr['_late_seconds'] >= BookingSchedule::OVERDUE_GRACE_MINUTES * 60) {
                     $lr['_state'] = 'overdue';
-                } elseif ($lr['_days'] === 0) {
+                } elseif ($lr['return_date'] === $eq_today) {
                     $lr['_state'] = 'due';
                 } else {
                     $lr['_state'] = 'ok';
@@ -388,7 +393,7 @@
                         </div>
                     </div>
                     <div class="tbl-wrap">
-                        <table class="admin-table fac-table inv-table" id="inv-list-table">
+                        <table class="admin-table fac-table inv-table" id="inv-list-table" data-low-stock="<?php echo (int)($inv_low_threshold ?? 2); ?>">
                             <thead>
                                 <tr>
                                     <th>Equipment</th>
@@ -413,10 +418,10 @@
                                         $inv_qty        = (int)$item['quantity'];
                                         $inv_total      = (int)($inv_total_stock_map[$item['item_name']] ?? $inv_qty);
                                         $inv_cond       = $item['condition'] ?? 'Good';
-                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : (($inv_cond === 'Damaged') ? 'damaged' : (($inv_cond === 'Missing') ? 'missing' : 'good')));
+                                        $inv_condClass  = ($inv_cond === 'For Repair') ? 'repair' : (($inv_cond === 'Fair') ? 'fair' : 'good');
                                         if ($inv_qty === 0) {
                                             $inv_stockClass = 'none';
-                                        } elseif ($inv_qty <= 2) {
+                                        } elseif ($inv_qty <= (int)($inv_low_threshold ?? 2)) {
                                             $inv_stockClass = 'low';
                                         } else {
                                             $inv_stockClass = 'ok';
@@ -678,7 +683,6 @@
                                 foreach ($eq_view_rows as $r):
                                     $lqty  = max(1, (int)($r['borrow_qty'] ?? 1));
                                     $ltype = ps_submitted_as_label($r['submitted_as'] ?? '');
-                                    $ldays = (int)$r['_days'];
                                     $lst   = $r['_state'];
                                     $ldec  = $lst === 'returned'
                                         ? ($eq_loan_dec[(int)$r['id']]['returned'] ?? null)
@@ -687,6 +691,18 @@
                                     $ldoc  = $r['_doc'] ?? null;
                                     $lbt   = !empty($r['borrow_time']) ? date('g:i A', strtotime($r['borrow_time'])) : '';
                                     $lrt   = !empty($r['return_time']) ? date('g:i A', strtotime($r['return_time'])) : '';
+                                    $lborrow_date = new DateTimeImmutable((string)$r['borrow_date'], $eq_tz);
+                                    $lstart_days = (int)$eq_today_dt->diff($lborrow_date)->format('%r%a');
+                                    $l_overdue_seconds = max(0, (int)($r['_late_seconds'] ?? 0));
+                                    if ($l_overdue_seconds < 60) {
+                                        $l_late_label = 'Late by less than 1m';
+                                    } elseif ($l_overdue_seconds < 3600) {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 60) . 'm';
+                                    } elseif ($l_overdue_seconds < 86400) {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 3600) . 'h';
+                                    } else {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 86400) . 'd';
+                                    }
                                     $lstart_lbl = date('M d, Y', strtotime($r['borrow_date'])) . ($lbt !== '' ? ' · ' . $lbt : '');
                                     $ldue_lbl   = date('M d, Y', strtotime($r['return_date'])) . ($lrt !== '' ? ' · ' . $lrt : '');
                                     $lstudent = (string)($r['submitted_as'] ?? '') === 'student' && trim((string)($r['submitted_by_name'] ?? '')) !== '';
@@ -712,16 +728,16 @@
                                         data-status="<?php echo $lst === 'scheduled' ? 'Scheduled' : htmlspecialchars($r['status']); ?>"
                                         data-loan-state="<?php echo $lst; ?>"
                                         data-submitted-ts="<?php echo !empty($r['request_date']) ? strtotime($r['request_date']) : 0; ?>"
-                                        data-due-ts="<?php echo !empty($r['return_date']) ? strtotime($r['return_date']) : 0; ?>"
+                                        data-due-ts="<?php echo (int)$r['_due_ts']; ?>"
                                         data-start-label="<?php echo htmlspecialchars($lstart_lbl); ?>"
                                         data-due-label="<?php echo htmlspecialchars($ldue_lbl); ?>"
-                                        data-days-overdue="<?php echo max(0, $ldays); ?>"
                                         data-condition="<?php echo htmlspecialchars($r['item_condition'] ?? 'Good'); ?>"
                                         data-borrower="<?php echo htmlspecialchars($r['faculty_name']); ?>"
                                         data-id-number="<?php echo htmlspecialchars(faculty_id_display($r['faculty_id'], 'Not set')); ?>"
                                         data-req-type="<?php echo htmlspecialchars($ltype); ?>"
                                         data-submitted-as="<?php echo htmlspecialchars((string)($r['submitted_as'] ?? '')); ?>"
                                         data-student-name="<?php echo $lstudent ? htmlspecialchars((string)$r['submitted_by_name']) : ''; ?>"
+                                        data-student-course="<?php echo $lstudent ? htmlspecialchars((string)($r['submitted_by_course'] ?? ''), ENT_QUOTES) : ''; ?>"
                                         data-pickup-name="<?php echo htmlspecialchars($lpickup); ?>"
                                         data-equipment="<?php echo htmlspecialchars($r['equipment_name']); ?>"
                                         data-qty="<?php echo $lqty; ?>"
@@ -793,23 +809,13 @@
                                                 <div class="eq-cell-sub"><?php echo $lbt !== '' ? $lbt : '&mdash;'; ?></div>
                                             <?php elseif ($lst === 'scheduled'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['borrow_date'])); ?></div>
-                                                <div class="eq-cell-sub"><?php echo ($lbt !== '' ? $lbt . ' &middot; ' : '') . ($ldays > 0 ? 'in ' . $ldays . 'd' : 'today'); ?></div>
+                                                <div class="eq-cell-sub"><?php echo ($lbt !== '' ? $lbt . ' &middot; ' : '') . ($lstart_days > 0 ? 'in ' . $lstart_days . 'd' : 'today'); ?></div>
                                             <?php elseif ($lst === 'returned'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($lret)); ?></div>
                                                 <div class="eq-cell-sub"><?php echo date('g:i A', strtotime($lret)); ?></div>
                                             <?php elseif ($lst === 'overdue'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['return_date'])); ?></div>
-                                                <div class="eq-cell-sub" style="font-weight:400"><?php echo max(1, $ldays); ?>d overdue</div>
-                                                <?php if (!empty($eq_notices[(int)$r['id']])):
-                                                    $ninfo = $eq_notices[(int)$r['id']];
-                                                    $nSecs = max(0, time() - strtotime($ninfo['last_at']));
-                                                    $nAgo = $nSecs < 60 ? 'just now' : ($nSecs < 3600 ? floor($nSecs / 60) . 'm ago' : ($nSecs < 86400 ? floor($nSecs / 3600) . 'h ago' : ($nSecs < 172800 ? 'yesterday' : floor($nSecs / 86400) . 'd ago')));
-                                                ?>
-                                                    <div class="eq-cell-sub" style="color:#059669;font-weight:500;display:flex;align-items:center;gap:3px;margin-top:2px;" title="Notice sent: <?php echo date('M j, Y g:i A', strtotime($ninfo['last_at'])); ?>">
-                                                        <span class="material-symbols-outlined" style="font-size:12px;">mark_email_read</span>
-                                                        Notice sent (<?php echo $nAgo; ?>)
-                                                    </div>
-                                                <?php endif; ?>
+                                                <div class="eq-cell-sub" style="font-weight:400"><?php echo htmlspecialchars($l_late_label, ENT_QUOTES); ?></div>
                                             <?php else: ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['return_date'])); ?></div>
                                                 <div class="eq-cell-sub"><?php echo $lrt !== '' ? $lrt : '&mdash;'; ?></div><?php if ((int)($r['extension_count'] ?? 0) > 0): $lext = (int)$r['extension_count']; ?><div class="eq-cell-sub" title="Extended <?php echo $lext; ?> time<?php echo $lext === 1 ? '' : 's'; ?><?php echo !empty($r['original_return_date']) ? ', was ' . date('M d', strtotime($r['original_return_date'])) : ''; ?>">+<?php echo $lext; ?> ext</div><?php endif; ?>
@@ -851,10 +857,10 @@
                                                         $hasNotice  = !empty($eq_notices[(int)$r['id']]);
                                                         $noticeLock = isset($eq_noticed_today[(string)($r['faculty_id'] ?? '')]);
                                                         $noticeTip  = $noticeLock
-                                                            ? 'A notice was already sent to this faculty today. You can send another one tomorrow.'
+                                                            ? 'This faculty member has already been notified today. Please try again tomorrow.'
                                                             : ($hasNotice ? 'Notice already sent (' . $eq_notices[(int)$r['id']]['count'] . 'x). Click to send another.' : 'Send overdue notice');
                                                     ?>
-                                                        <button type="button" class="ps-btn <?php echo ($hasNotice || $noticeLock) ? 'ps-btn--ghost' : 'ps-btn--outline'; ?> ps-btn--sm" data-action="ps-open-modal" data-modal="ps-notice-modal" data-notice-btn="1" <?php echo $noticeLock ? ' disabled data-unlock-ts="' . (int)$eq_notice_unlock . '"' : ''; ?> title="<?php echo htmlspecialchars($noticeTip, ENT_QUOTES); ?>">
+                                                        <button type="button" class="ps-btn <?php echo ($hasNotice || $noticeLock) ? 'ps-btn--ghost' : 'ps-btn--outline'; ?> ps-btn--sm" data-action="ps-open-modal" data-modal="ps-notice-modal" data-notice-btn="1" <?php echo $noticeLock ? ' aria-disabled="true" data-notice-locked="1" data-unlock-ts="' . (int)$eq_notice_unlock . '"' : ''; ?> title="<?php echo htmlspecialchars($noticeTip, ENT_QUOTES); ?>">
                                                             <span class="material-symbols-outlined" style="font-size:14px;"><?php echo ($hasNotice || $noticeLock) ? 'mark_email_read' : 'mail'; ?></span>
                                                             <?php echo $noticeLock ? 'Sent today' : ($hasNotice ? 'Notice (' . $eq_notices[(int)$r['id']]['count'] . ')' : 'Notice'); ?>
                                                         </button>

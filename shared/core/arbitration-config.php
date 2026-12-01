@@ -310,6 +310,8 @@ final class ArbitrationConfig
         $roomEnd   = self::hour((string)$merged['room_day_end']);
         if ($roomEnd - $roomStart < 1) {
             $errors['room_day_end'] = 'Reservations must end at least 1 hour after they can start.';
+        } elseif ((int)$merged['room_max_hours'] > $roomEnd - $roomStart) {
+            $errors['room_max_hours'] = 'The longest reservation cannot be longer than the reservation hours (' . ($roomEnd - $roomStart) . ' hours).';
         }
 
         $start = self::hour((string)$merged['equip_day_start']);

@@ -135,8 +135,11 @@ function dash_collect(mysqli $conn): array
     // ── Inventory ────────────────────────────────────────────────────────
     $d['inv_total'] = dash_scalar($conn, "SELECT COUNT(*) FROM tbl_inventory WHERE is_archived=0");
     $d['inv_out']   = dash_scalar($conn, "SELECT COUNT(*) FROM tbl_inventory WHERE is_archived=0 AND quantity<=0");
-    $d['inv_low']   = dash_scalar($conn, "SELECT COUNT(*) FROM tbl_inventory WHERE is_archived=0 AND quantity>0 AND quantity<=2");
-    $d['stock']     = dash_rows($conn, "SELECT item_name, category, quantity FROM tbl_inventory WHERE is_archived=0 AND quantity<=2 ORDER BY quantity ASC, item_name ASC LIMIT 5");
+    require_once __DIR__ . '/../../shared/core/arbitration-config.php';
+    $lowT = (int)ArbitrationConfig::get($conn, 'low_stock_threshold');   // Settings → Arbitration → Low-stock warning
+    $d['low_threshold'] = $lowT;
+    $d['inv_low']   = dash_scalar($conn, "SELECT COUNT(*) FROM tbl_inventory WHERE is_archived=0 AND quantity>0 AND quantity<=" . $lowT);
+    $d['stock']     = dash_rows($conn, "SELECT item_name, category, quantity FROM tbl_inventory WHERE is_archived=0 AND quantity<=" . $lowT . " ORDER BY quantity ASC, item_name ASC LIMIT 5");
 
     // ── Rooms ────────────────────────────────────────────────────────────
     $d['rooms_bookable']   = dash_scalar($conn, "SELECT COUNT(*) FROM tbl_rooms WHERE is_archived=0 AND status='Available'");
@@ -359,7 +362,7 @@ function dash_attention(array $d): array
             'tone' => 'warn',
             'icon' => 'production_quantity_limits',
             'title' => dash_pl($d['inv_low'], 'item') . ' running low',
-            'sub'   => '2 units or fewer remaining',
+            'sub'   => ((int)($d['low_threshold'] ?? 2) === 1 ? '1 unit' : (int)($d['low_threshold'] ?? 2) . ' units') . ' or fewer remaining',
             'go' => 'inventory',
             'chip' => ''
         ];

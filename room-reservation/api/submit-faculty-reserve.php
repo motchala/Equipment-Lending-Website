@@ -18,7 +18,7 @@
  *
  * Rules (see core/faculty-room-quota.php):
  *   • Equipment never blocks a room — overdue / outstanding equipment is fine.
- *   • A faculty account may hold at most 2 active room reservations at once.
+ *   • A faculty account may hold at most RoomRules::maxActive() active room reservations at once (Settings → Arbitration; 2 by default).
  *   • A request letter (JPG, PNG, WEBP, PDF; 5 MB) may be attached to any reservation, same-day
  *     or later. It is optional (unless Settings require one for a LATER date) and is stored
  *     in document_path for the reviewing admin. A same-day reservation never needs one and

@@ -13,6 +13,7 @@ $faculty_id    = trim($body['faculty_id']      ?? '');
 $faculty_name  = trim($body['faculty_name']    ?? '');
 $student_name  = trim($body['student_name']    ?? '');
 $student_id    = trim($body['student_id']      ?? '');
+$student_course = trim((string)($body['student_course'] ?? ''));
 $equipment     = trim($body['equipment_name']  ?? '');
 $quantity      = max(1, (int)($body['quantity'] ?? 1));
 $room_id       = intval($body['room_id']       ?? 0);
@@ -38,6 +39,11 @@ if (
 require_once __DIR__ . '/../../shared/core/student-name.php';
 if (($name_err = student_name_error($student_name)) !== null) {
     echo json_encode(['error' => $name_err]);
+    exit();
+}
+require_once __DIR__ . '/../../shared/core/student-courses.php';
+if (!student_course_valid($student_course)) {
+    echo json_encode(['error' => 'Please select your course.']);
     exit();
 }
 
@@ -154,11 +160,11 @@ $ins = $conn->prepare(
         (faculty_name, faculty_id, equipment_name, instructor, room, room_id,
             borrow_date, return_date, borrow_time, return_time, borrow_qty, booking_mode,
             stock_applied, status, request_date,
-            submitted_by_name, submitted_by_id, submitted_as, batch_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'Waiting', NOW(), ?, ?, 'student', NULLIF(?, ''))"
+            submitted_by_name, submitted_by_id, submitted_by_course, submitted_as, batch_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'Waiting', NOW(), ?, ?, ?, 'student', NULLIF(?, ''))"
 );
 $ins->bind_param(
-    'sssssissssissss',
+    'sssssissssisssss',
     $faculty_name,
     $faculty_id,
     $equipment,
@@ -173,6 +179,7 @@ $ins->bind_param(
     $booking_mode,
     $student_name,
     $student_id,
+    $student_course,
     $batch_id
 );
 
@@ -200,10 +207,9 @@ if ($letter_path !== null) {
     }
 }
 
-// Decide it now, same rules as every other way of submitting (core/request-decision.php):
-//   same day   -> Waiting in a 10-minute approval buffer (an admin may decide it; otherwise the system approves
-//                 or declines it), or Declined on the spot when it is impossible
-//   later date -> Waiting for an admin; declined automatically at 12:01 AM on the borrow date if nobody decides
+// Decide it now, using shared validation but always requiring an admin decision for student requests:
+//   any date   -> Waiting for an admin, or Declined on the spot when it is impossible;
+//                 if nobody decides before the requested borrowing period ends, it is declined then
 require_once __DIR__ . '/../core/request-decision.php';
 $decision   = equipment_decide_on_submit($conn, [(int)$request_id])[(int)$request_id] ?? ['status' => 'Waiting', 'reason' => ''];
 $req_status = $decision['status'];
@@ -257,13 +263,8 @@ if ($req_status === 'Approved') {
     $email_status_color = '#c62828';
 } else {
     $email_subject_word = 'Request Submitted';
-    if (!empty($decision['buffered'])) {
-        $email_sentence     = 'The equipment borrowing request you authorized was submitted. An admin can approve or decline it within ' . (int)$decision['buffer_minutes'] . ' minutes. If nobody does, it is approved automatically when the equipment is free for that time, otherwise declined.';
-        $email_status_label = 'Pending – decided within ' . (int)$decision['buffer_minutes'] . ' minutes';
-    } else {
-        $email_sentence     = 'The equipment borrowing request you authorized was submitted. It is for a later date, so an admin will review it. If nobody decides, it is declined automatically at 12:01 AM on the borrow date.';
-        $email_status_label = 'Waiting for admin review';
-    }
+    $email_sentence     = 'The equipment borrowing request you authorized was submitted and is waiting for an admin to review. It will not be approved automatically. If nobody decides before the requested borrowing period ends, it is declined automatically.';
+    $email_status_label = 'Waiting for admin review';
     $email_status_color = '#b26a00';
 }
 

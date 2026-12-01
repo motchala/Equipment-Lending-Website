@@ -5,7 +5,8 @@ declare(strict_types=1);
 /**
  * equipment-booking/core/request-buffer.php
  *
- * The 10-minute approval buffer for SAME-DAY equipment requests (booking_mode = 'today').
+ * The 10-minute approval buffer for SAME-DAY faculty equipment requests (booking_mode = 'today').
+ * Student requests are excluded and always wait for an admin.
  * Same idea as the room buffer (room-reservation/core/room-buffer.php), applied to equipment.
  *
  *   1. A same-day request that passes the hard blockers (ArbitrationEngine::preflight and the
@@ -79,7 +80,7 @@ if (!defined('EQ_BUFFER_APPROVED_REASON')) {
 function eq_buffer_deadline(?DateTimeInterface $from = null): string
 {
     $base = $from ? DateTimeImmutable::createFromInterface($from) : new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'));
-    return $base->modify('+' . EQ_BUFFER_MINUTES . ' minutes')->format('Y-m-d H:i:s');
+    return $base->add(new DateInterval('PT' . EQ_BUFFER_MINUTES . 'M'))->format('Y-m-d H:i:s');
 }
 
 /**
@@ -263,6 +264,208 @@ function eq_buffer_release(mysqli $conn, int $id): void
 }
 
 /**
+ * Atomically settle one cart (or one single-item request).
+ *
+ * All member rows and all affected inventory rows are locked before a decision is written.
+ * This prevents the cart from splitting when two polls or an admin action race settlement.
+ *
+ * @param list<array<string,mixed>> $members
+ * @return array{settled:bool,approved:array<int,bool>,declined:array<int,bool>,reason:string|null}
+ */
+function eq_buffer_settle_group(mysqli $conn, array $members, ?DateTimeInterface $now = null): array
+{
+    $ids = array_values(array_unique(array_filter(array_map(
+        static fn ($m): int => (int)$m['id'],
+        $members
+    ), static fn (int $id): bool => $id > 0)));
+
+    $result = [
+        'settled'   => false,
+        'approved'  => [],
+        'declined'  => [],
+        'reason'    => null,
+    ];
+    if (!$ids) {
+        return $result;
+    }
+
+    $now = $now ?: new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'));
+    $in = implode(',', $ids);
+
+    try {
+        if (!$conn->begin_transaction()) {
+            return $result;
+        }
+
+        // Lock all member rows first. An admin decision changes status/arbitration_rule,
+        // so this transaction can distinguish an already-decided cart from one still held.
+        $locked = $conn->query(
+            "SELECT id, status, arbitration_rule, COALESCE(submitted_as, '') AS submitted_as
+               FROM tbl_requests
+              WHERE id IN ($in)
+              FOR UPDATE"
+        );
+        $locked_rows = [];
+        if ($locked) {
+            while ($row = $locked->fetch_assoc()) {
+                $locked_rows[(int)$row['id']] = $row;
+            }
+        }
+
+        $all_hold = true;
+        foreach ($ids as $id) {
+            $row = $locked_rows[$id] ?? null;
+            if (
+                $row === null
+                || (string)$row['status'] !== 'Waiting'
+                || (string)$row['arbitration_rule'] !== EQ_BUFFER_HOLD_RULE
+                || (string)$row['submitted_as'] === 'student'
+            ) {
+                $all_hold = false;
+                break;
+            }
+        }
+        if (!$all_hold) {
+            $conn->rollback();
+            return $result;
+        }
+
+        // Load and lock every affected inventory row once, in deterministic order.
+        $names = [];
+        foreach ($members as $m) {
+            $names[(string)$m['equipment_name']] = true;
+        }
+        $names = array_keys($names);
+        sort($names, SORT_STRING);
+        foreach ($names as $name) {
+            $st = $conn->prepare('SELECT quantity FROM tbl_inventory WHERE item_name = ? AND is_archived = 0 FOR UPDATE');
+            if (!$st) {
+                throw new RuntimeException('Could not lock inventory.');
+            }
+            $st->bind_param('s', $name);
+            $st->execute();
+            $stock = $st->get_result()->fetch_assoc();
+            $st->close();
+            if (!$stock) {
+                $result['reason'] = '"' . $name . '" is no longer available for borrowing.';
+                break;
+            }
+        }
+
+        if ($result['reason'] === null) {
+            $fresh = eq_buffer_load_rows($conn, $ids);
+            $result['reason'] = eq_buffer_check($conn, $fresh, $now);
+        }
+
+        if ($result['reason'] === null) {
+            foreach ($ids as $id) {
+                $block = ArbitrationEngine::preflight($conn, $id);
+                if ($block !== null) {
+                    $result['reason'] = $block['reason'];
+                    break;
+                }
+            }
+        }
+
+        if ($result['reason'] !== null) {
+            $rule = EQ_BUFFER_RULE_DECLINED;
+            $reason = $result['reason'];
+            foreach ($ids as $id) {
+                $upd = $conn->prepare(
+                    "UPDATE tbl_requests
+                        SET status = 'Declined', arbitration_rule = ?, reason = ?
+                      WHERE id = ? AND status = 'Waiting' AND arbitration_rule = ?"
+                );
+                if (!$upd) {
+                    throw new RuntimeException('Could not prepare cart decline.');
+                }
+                $hold = EQ_BUFFER_HOLD_RULE;
+                $upd->bind_param('ssis', $rule, $reason, $id, $hold);
+                $upd->execute();
+                $changed = $upd->affected_rows === 1;
+                $upd->close();
+                if (!$changed) {
+                    throw new RuntimeException('Cart member changed during settlement.');
+                }
+                $result['declined'][$id] = true;
+            }
+        } else {
+            $rule = EQ_BUFFER_RULE_APPROVED;
+            $reason = EQ_BUFFER_APPROVED_REASON;
+            foreach ($ids as $id) {
+                $upd = $conn->prepare(
+                    "UPDATE tbl_requests
+                        SET status = 'Approved', arbitration_rule = ?, reason = ?
+                      WHERE id = ? AND status = 'Waiting' AND arbitration_rule = ?"
+                );
+                if (!$upd) {
+                    throw new RuntimeException('Could not prepare cart approval.');
+                }
+                $hold = EQ_BUFFER_HOLD_RULE;
+                $upd->bind_param('ssis', $rule, $reason, $id, $hold);
+                $upd->execute();
+                $changed = $upd->affected_rows === 1;
+                $upd->close();
+                if (!$changed) {
+                    throw new RuntimeException('Cart member changed during settlement.');
+                }
+
+                $fresh = equipment_decision_row($conn, $id);
+                if ($fresh === null) {
+                    throw new RuntimeException('Could not reload an approved cart member.');
+                }
+                $startTs = $fresh['borrow_date'] . ' ' . ($fresh['borrow_time'] !== '' ? $fresh['borrow_time'] : '00:00:00');
+                $immediate = $fresh['booking_mode'] === 'today'
+                    && strtotime($startTs) <= $now->getTimestamp() + BookingSchedule::graceMin() * 60;
+                if ($immediate) {
+                    $qty = max(1, $fresh['borrow_qty']);
+                    $name = $fresh['equipment_name'];
+                    $dec = $conn->prepare(
+                        'UPDATE tbl_inventory SET quantity = quantity - ? WHERE item_name = ? AND quantity >= ?'
+                    );
+                    if (!$dec) {
+                        throw new RuntimeException('Could not prepare immediate stock update.');
+                    }
+                    $dec->bind_param('isi', $qty, $name, $qty);
+                    $dec->execute();
+                    $decremented = $dec->affected_rows === 1;
+                    $dec->close();
+                    if (!$decremented) {
+                        throw new RuntimeException('Immediate stock changed during settlement.');
+                    }
+                    $mark = $conn->prepare('UPDATE tbl_requests SET stock_applied = 1 WHERE id = ?');
+                    if (!$mark) {
+                        throw new RuntimeException('Could not prepare stock-applied marker.');
+                    }
+                    $mark->bind_param('i', $id);
+                    if (!$mark->execute()) {
+                        $mark->close();
+                        throw new RuntimeException('Could not mark immediate stock as applied.');
+                    }
+                    $mark->close();
+                }
+                $result['approved'][$id] = true;
+            }
+        }
+
+        $conn->commit();
+        $result['settled'] = true;
+        return $result;
+    } catch (\Throwable $e) {
+        if ($conn->errno === 0) {
+            error_log('eq_buffer_settle_group - ' . $e->getMessage());
+        } else {
+            error_log('eq_buffer_settle_group - ' . $e->getMessage());
+        }
+        try {
+            $conn->rollback();
+        } catch (\Throwable $rollbackError) {
+        }
+        return $result;
+    }
+}
+
+/**
  * Decide every buffered same-day request whose buffer has ended.
  *
  * A cart is decided together, once the LAST of its items has finished its buffer.
@@ -277,6 +480,20 @@ function eq_buffer_settle(mysqli $conn, ?DateTimeInterface $now = null): array
     try {
         if (!BookingSchedule::ensureSchema($conn)) {
             return $out;
+        }
+        // Remove the buffer from any legacy student request already in it. Student submissions now
+        // wait for an admin, and should not show a countdown that could imply automatic approval.
+        $student_rule = EQ_SAMEDAY_REVIEW_RULE;
+        $student_note = EQ_STUDENT_WAITING_NOTE;
+        $clear_student_buffer = $conn->prepare(
+            "UPDATE tbl_requests
+                SET buffer_until = NULL, arbitration_rule = ?, reason = ?
+              WHERE status = 'Waiting' AND submitted_as = 'student' AND buffer_until IS NOT NULL"
+        );
+        if ($clear_student_buffer) {
+            $clear_student_buffer->bind_param('ss', $student_rule, $student_note);
+            $clear_student_buffer->execute();
+            $clear_student_buffer->close();
         }
         $now   = $now ?: new DateTimeImmutable('now', new DateTimeZone('Asia/Manila'));
         $now_s = $now->format('Y-m-d H:i:s');
@@ -338,7 +555,9 @@ function eq_buffer_settle(mysqli $conn, ?DateTimeInterface $now = null): array
         // not just first come first served. Rows still inside their own window are the ones a due request may have to wait for.
         $rows    = ArbitrationEngine::tieSort($conn, $rows);
         $tie_win = ArbitrationEngine::tieWindow($conn);
-        $cap_s   = $now->modify('+' . ($tie_win + 2) . ' seconds')->format('Y-m-d H:i:s');
+        $cap_s   = DateTimeImmutable::createFromInterface($now)
+            ->add(new DateInterval('PT' . ($tie_win + 2) . 'S'))
+            ->format('Y-m-d H:i:s');
         $pending = array_values(array_filter($rows, static fn (array $r): bool => (string)$r['buffer_until'] > $now_s && (string)$r['buffer_until'] <= $cap_s));
 
         // Group by cart (a single item is its own group)
@@ -370,51 +589,32 @@ function eq_buffer_settle(mysqli $conn, ?DateTimeInterface $now = null): array
                 continue;
             }
 
-            $why = eq_buffer_check($conn, $members, $now);
-            if ($why !== null) {
-                foreach ($members as $m) {
-                    $id = (int)$m['id'];
-                    if (!eq_buffer_claim($conn, $id)) {
-                        continue;   // an admin decided it a moment ago
-                    }
-                    $rule = EQ_BUFFER_RULE_DECLINED;
-                    $upd  = $conn->prepare("UPDATE tbl_requests SET status = 'Declined', arbitration_rule = ?, reason = ? WHERE id = ? AND status = 'Waiting'");
-                    if (!$upd) {
-                        eq_buffer_release($conn, $id);
-                        continue;
-                    }
-                    $upd->bind_param('ssi', $rule, $why, $id);
-                    $upd->execute();
-                    $won = $upd->affected_rows === 1;
-                    $upd->close();
-                    if (!$won) {
-                        eq_buffer_release($conn, $id);
-                        continue;
-                    }
-                    // Log row for the admin Activity feed. The request is KEPT so the faculty sees it in My Activity.
-                    ArbitrationEngine::record($conn, $id, 'Declined', $rule, $why);
-                    $out['declined']++;
-                }
+            // Decide the cart once, under one transaction and with all member/inventory rows locked.
+            $settled = eq_buffer_settle_group($conn, $members, $now);
+            if (!$settled['settled']) {
                 continue;
             }
 
-            // Passed: approve every item through the engine (stock + schedule handled exactly as usual)
-            foreach ($members as $m) {
-                $id = (int)$m['id'];
-                if (!eq_buffer_claim($conn, $id)) {
-                    continue;   // an admin decided it a moment ago
-                }
-                ArbitrationEngine::process($conn, $id);
-                $after = equipment_decision_row($conn, $id);
-                if ($after !== null && $after['status'] === 'Approved') {
-                    ArbitrationEngine::record($conn, $id, 'Approved', EQ_BUFFER_RULE_APPROVED, EQ_BUFFER_APPROVED_REASON);
-                    $approved_ids[] = $id;
-                    $out['approved']++;
-                } elseif ($after !== null && $after['status'] === 'Declined') {
-                    $out['declined']++;   // the engine's own blocker (overdue / duplicate): its rule and reason stand
-                } else {
-                    eq_buffer_release($conn, $id);   // engine error: stays in its buffer, retried on the next poll
-                }
+            foreach ($settled['declined'] as $id => $_) {
+                ArbitrationEngine::record(
+                    $conn,
+                    (int)$id,
+                    'Declined',
+                    EQ_BUFFER_RULE_DECLINED,
+                    (string)$settled['reason']
+                );
+                $out['declined']++;
+            }
+            foreach ($settled['approved'] as $id => $_) {
+                ArbitrationEngine::record(
+                    $conn,
+                    (int)$id,
+                    'Approved',
+                    EQ_BUFFER_RULE_APPROVED,
+                    EQ_BUFFER_APPROVED_REASON
+                );
+                $approved_ids[] = (int)$id;
+                $out['approved']++;
             }
         }
 

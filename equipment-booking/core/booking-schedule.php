@@ -24,6 +24,7 @@ declare(strict_types=1);
  * New tbl_requests columns (added automatically by ensureSchema(), or run
  * database/migrations/2026_10_borrow_scheduling.sql yourself):
  *   borrow_time, return_time, borrow_qty, room_id, booking_mode, stock_applied
+ *   submitted_by_course
  * (the quantity column is deliberately NOT called "quantity": the arbitration engine
  *  joins tbl_inventory.quantity and the two names would collide.)
  */
@@ -34,6 +35,8 @@ date_default_timezone_set('Asia/Manila');
 
 final class BookingSchedule
 {
+    public const OVERDUE_GRACE_MINUTES = 60;
+
     // ── Default rules ────────────────────────────────────────────────────────
     // These are only the DEFAULTS. The live values come from Settings → Arbitration
     // (tbl_arbitration_config, via ArbitrationConfig) and are read through the getters
@@ -213,6 +216,7 @@ final class BookingSchedule
             'room_id'       => 'INT NULL DEFAULT NULL',
             'booking_mode'  => 'VARCHAR(10) NULL DEFAULT NULL',
             'stock_applied' => 'TINYINT(1) NOT NULL DEFAULT 1',
+            'submitted_by_course' => 'VARCHAR(50) NULL DEFAULT NULL',
             'batch_id'      => 'CHAR(36) NULL DEFAULT NULL',
             'bundle_claim_token' => 'VARCHAR(64) NULL DEFAULT NULL',
             // secret handed only to the student who submitted the request, so the Student Portal can ask
@@ -285,7 +289,7 @@ final class BookingSchedule
 
     /**
      * Housekeeping on every dashboard load / poll:
-     *   - a loan that is OUT (On Loan) and past its return moment becomes Overdue;
+     *   - a loan that is OUT (On Loan) and past its return moment plus the grace period becomes Overdue;
      *   - an Approved booking nobody collected, whose borrow period is over, ends as a no-show;
      *   - Approved bookings that start now take their units off the shelf.
      */
@@ -316,6 +320,14 @@ final class BookingSchedule
             : '(return_date < ? AND ? = ? )';
     }
 
+    /** SQL condition for an On Loan item whose due moment plus the overdue grace has passed. */
+    private static function overdueAfterGraceSql(bool $ready): string
+    {
+        return $ready
+            ? "TIMESTAMP(return_date, COALESCE(return_time, '23:59:59')) <= ?"
+            : "TIMESTAMP(return_date, '23:59:59') <= ?";
+    }
+
     /**
      * Only a loan that is physically OUT (status On Loan: the admin scanned the Claim QR) can be
      * overdue. Before the On Loan status existed this flagged Approved rows instead, which meant an
@@ -324,15 +336,14 @@ final class BookingSchedule
     public static function markOverdue(mysqli $conn, ?bool $ready = null): void
     {
         $ready = $ready ?? self::ensureSchema($conn);
-        $today = date('Y-m-d');
-        $now   = date('H:i:s');
-        $stmt  = $conn->prepare("UPDATE tbl_requests SET status = 'Overdue' WHERE status = 'On Loan' AND " . self::pastReturnSql($ready));
+        $cutoff = (new DateTimeImmutable('now', new DateTimeZone('Asia/Manila')))
+            ->modify('-' . self::OVERDUE_GRACE_MINUTES . ' minutes')
+            ->format('Y-m-d H:i:s');
+        $stmt = $conn->prepare(
+            "UPDATE tbl_requests SET status = 'Overdue' WHERE status = 'On Loan' AND " . self::overdueAfterGraceSql($ready)
+        );
         if ($stmt) {
-            // Without the booking columns only the date can be compared; the 2nd/3rd values are equal so the clause reduces to "return_date < today"
-            $a = $today;
-            $b = $ready ? $today : 'x';
-            $c = $ready ? $now : 'x';
-            $stmt->bind_param('sss', $a, $b, $c);
+            $stmt->bind_param('s', $cutoff);
             $stmt->execute();
             $stmt->close();
         }

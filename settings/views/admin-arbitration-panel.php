@@ -136,7 +136,7 @@ $arb_date = static function (string $key, string $title, string $sub, string $va
 
 <!-- ── ARBITRATION (Super Admin only) ─────────────────────────────────
      Rules for how borrow requests and room reservations are decided.
-     UI only for now: nothing on this tab is saved. -->
+     Every card is connected: values load through ArbitrationConfig and save through settings/api/save-arbitration.php. -->
 <div class="rq-sub-panel" id="sett-arbitration">
 
     <!-- Intro -->

@@ -130,8 +130,16 @@
         return '<span class="material-symbols-outlined" aria-hidden="true">' + name + '</span>';
     }
 
-    /* Dates are handled in local time (toISOString would shift the day in UTC+8) */
+    /* Date-only values use a local calendar anchor constructed from Manila's wall clock. */
     function pad(n) { return (n < 10 ? '0' : '') + n; }
+    // Manila's fixed UTC+08 clock; the date object is only a local calendar anchor.
+    function manilaNow() {
+        var shifted = new Date(Date.now() + 8 * 60 * 60 * 1000);
+        return {
+            date: new Date(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate(), 12),
+            minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes()
+        };
+    }
     function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
     function parseYmd(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
     function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
@@ -574,7 +582,7 @@
         var today = ymd(now);
         if (dateStr < today) return { cls: 'is-past', label: 'Past' };
         if (dateStr > today) return { cls: 'is-upcoming', label: 'Upcoming' };
-        var m = now.getHours() * 60 + now.getMinutes();
+        var m = manilaNow().minutes;
         if (m >= timeToMin(s.end)) return { cls: 'is-past', label: 'Ended' };
         if (m >= timeToMin(s.start)) return { cls: 'is-ongoing', label: 'Ongoing' };
         return { cls: 'is-upcoming', label: 'Upcoming' };
@@ -614,7 +622,7 @@
     function ttDetailHTML(key) {
         var it = ttIndex[key];
         if (!it) return 'Tap a block to see who is using the room.';
-        var s = it.s, cls = isClass(s), st = reservationState(ymd(it.date), s, new Date());
+        var s = it.s, cls = isClass(s), st = reservationState(ymd(it.date), s, manilaNow().date);
         var state = cls && st.label === 'Ongoing' ? 'In class' : st.label;
         return '<span class="fcty-tt-tag ' + (cls ? 'is-class' : 'is-res') + '">' + (cls ? 'Class' : 'Reservation') + '</span> ' +
             '<strong>' + esc(s.title || decodeHtml(String(s.label || ''))) + '</strong>' +
@@ -623,7 +631,7 @@
     }
 
     function weekTimetableHTML(monday, week, now) {
-        var today = ymd(now), nowMin = now.getHours() * 60 + now.getMinutes();
+        var today = ymd(now), nowMin = manilaNow().minutes;
         var heads = '<div class="fcty-tt-corner" aria-hidden="true"></div>', cols = '', hours = '';
         ttIndex = {};
         for (var h = TL_START_MIN / 60; h < TL_END_MIN / 60; h++) {
@@ -672,7 +680,7 @@
     /* open the Today timetable around "now" (or the first class of the day), once */
     /* Everything that changes what the schedule looks like as time passes */
     function scheduleSig(now) {
-        var m = now.getHours() * 60 + now.getMinutes();
+        var m = manilaNow().minutes;
         var sig = [ymd(now), m >= TL_START_MIN && m <= TL_END_MIN ? 'n' : '-'];
         var monday = parseYmd(schedule.monday);
         WEEK_ORDER.forEach(function (d) {
@@ -693,7 +701,7 @@
 
     function renderSchedule() {
         if (!schedule) return;
-        var now = new Date();
+        var now = manilaNow().date;
         var week = schedule.week || {};
         var todays = isClosedDay(now) ? [] : sortByStart(week[DAY_KEYS[now.getDay()]]);   /* feeds the status pill ("Free until ...") */
 
@@ -706,12 +714,12 @@
     }
 
     function loadSchedule(room, blocked) {
-        var monday = ymd(scheduleMonday(new Date()));
+        var monday = ymd(scheduleMonday(manilaNow().date));
         fetchWeek(room.room_id, monday)
             .then(function (week) {
                 if (!currentRoom || currentRoom.room !== room) return;   /* dialog moved on */
                 schedule = { monday: monday, week: week, blocked: blocked };
-                schedSig = scheduleSig(new Date());
+                schedSig = scheduleSig(manilaNow().date);
                 renderSchedule();
             })
             .catch(function () {
@@ -725,14 +733,14 @@
        to the next day or week when the date changes. */
     function scheduleTick() {
         if (!currentRoom || !schedule || !roomOverlay.classList.contains('open')) return;
-        var now = new Date();
+        var now = manilaNow().date;
         if (ymd(scheduleMonday(now)) !== schedule.monday) {   /* the week rolled over */
             loadSchedule(currentRoom.room, schedule.blocked);
             return;
         }
         var sig = scheduleSig(now);
         if (sig !== schedSig) { schedSig = sig; renderSchedule(); return; }
-        var m = now.getHours() * 60 + now.getMinutes();
+        var m = manilaNow().minutes;
         roomOverlay.querySelectorAll('.fcty-dtl-now').forEach(function (n) { n.style.left = tlPct(m) + '%'; });
     }
 
@@ -747,7 +755,7 @@
 
     /* "Free until 2:00 PM" / "In use until 10:30 AM" — shown in the status pill */
     function availabilityHint(daySchedule) {
-        var now = new Date(), m = now.getHours() * 60 + now.getMinutes();
+        var now = manilaNow().date, m = manilaNow().minutes;
         if (isClosedDay(now)) return 'Closed on ' + closedDaysText();
         if (m < SCHOOL_START_MIN) return 'Opens at ' + minToLabel(SCHOOL_START_MIN);
         if (m >= SCHOOL_END_MIN) return 'Closed for today';
@@ -923,8 +931,8 @@
     }
 
     function openReservationForm(room) {
-        var now = new Date();
-        var nowMin = now.getHours() * 60 + now.getMinutes();
+        var current = manilaNow(), now = current.date;
+        var nowMin = current.minutes;
 
         /* Smart defaults: next half-hour today, or 8 AM on the next open day if it's too late
            (or today is Sunday) */

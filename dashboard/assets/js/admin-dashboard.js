@@ -1393,9 +1393,14 @@
              stock status                 - the Stock column pill  ("in stock", "low stock", "no stock", "out of stock")
              stock number                 - the quantity            (0, 5, or <3  <=2  >5  >=10  =4)
            so "low stock", "for repair", "projector good" or "cables no stock" all narrow the list.
-           Stock status follows the pill in the Stock column: 0 = No stock, 1-2 = Low stock, 3+ = In stock
+           Stock status follows the pill in the Stock column: 0 = No stock, 1 up to the Low-stock warning = Low stock, above it = In stock
            (same rule as admin-equipment-screen.php / admin-equipment-fragment.php). */
-        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= 2 ? 'low stock' : 'in stock'); }
+        function lowStockLimit() {   /* Settings → Arbitration → Low-stock warning, put on the table by the server */
+            const t = document.getElementById('inv-list-table');
+            const n = t ? parseInt(t.dataset.lowStock, 10) : NaN;
+            return isNaN(n) ? 2 : n;
+        }
+        function stockStatus(qty) { return qty <= 0 ? 'no stock' : (qty <= lowStockLimit() ? 'low stock' : 'in stock'); }
 
         const STATUS_PHRASES = [
             ['out of stock', 'no stock'], ['out-of-stock', 'no stock'],
@@ -2819,6 +2824,15 @@
     /* "Oct 7" — day shown in the status tag (campus timezone) */
     function admShortDate(ts) {
         return new Date(ts * 1000).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: ADM_TZ });
+    }
+
+    function overdueDuration(seconds) {
+        var minutes = Math.max(1, Math.floor(Math.max(0, Number(seconds) || 0) / 60));
+        if (minutes < 60) return minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ' + (hours === 1 ? 'hour' : 'hours');
+        var days = Math.floor(hours / 24);
+        return days + ' ' + (days === 1 ? 'day' : 'days');
     }
 
     /* "Oct 7, 2026, 3:00 PM" */
@@ -4627,7 +4641,7 @@
             return {
                 id: directId || d.id, status: d.status, condition: d.condition, borrower: d.borrower, idNumber: d.idNumber,
                 reqType: d.reqType, equipment: d.equipment, instructor: d.instructor,
-                submittedAs: d.submittedAs, studentName: d.studentName,
+                submittedAs: d.submittedAs, studentName: d.studentName, studentCourse: d.studentCourse,
                 pickupName: d.pickupName,
                 room: d.room, submitted: d.submitted, dateNeeded: d.dateNeeded,
                 returnDate: d.returnDate, returnDateDisplay: d.returnDateDisplay,
@@ -4683,6 +4697,10 @@
             const studentRequest = ctx.submittedAs === 'student' && ctx.studentName;
             document.getElementById('detail-requester').textContent = studentRequest ? ctx.studentName : (ctx.borrower || '—');
             document.getElementById('detail-req-type').textContent = studentRequest ? 'Student (faculty-authorized)' : (ctx.reqType || 'Faculty');
+            const studentCourseItem = document.getElementById('detail-student-course-item');
+            const studentCourse = document.getElementById('detail-student-course');
+            if (studentCourseItem) studentCourseItem.hidden = !studentRequest || !ctx.studentCourse;
+            if (studentCourse) studentCourse.textContent = studentRequest ? (ctx.studentCourse || '—') : '—';
             const authorizerItem = document.getElementById('detail-authorizer-item');
             const authorizer = document.getElementById('detail-authorizer');
             if (authorizerItem) authorizerItem.hidden = !studentRequest;
@@ -5839,10 +5857,10 @@ function psSelectFmt(btn) {
         currentId = d.id;
 
         // ── header: status + when it was submitted ─────────────────────
-        var days = Math.max(1, Number(d.daysOverdue) || 0);
+        var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
         var labels = {
             scheduled: 'Scheduled', returned: 'Returned',
-            overdue: 'Overdue by ' + days + ' day' + (days === 1 ? '' : 's'),
+            overdue: 'Overdue by ' + overdueBy,
             due: 'Due today', pickup: 'Ready for pickup', waiting: 'Pending review', ok: 'Active'
         };
         var classes = {
@@ -5903,6 +5921,7 @@ function psSelectFmt(btn) {
         //    (The old "Instructor" field is dropped: new requests always store the faculty's own name in it.) ──
         var student = d.submittedAs === 'student' && has(d.studentName);
         txt('ps-ld-who', student ? d.studentName : d.borrower);
+        opt('ps-ld-course-row', 'ps-ld-course', student ? d.studentCourse : '');
         opt('ps-ld-auth-row', 'ps-ld-auth', student ? d.borrower : '');
         opt('ps-ld-pickup-row', 'ps-ld-pickup', student ? '' : d.pickupName);
 
@@ -7324,8 +7343,8 @@ function psSelectFmt(btn) {
         function loanRow(id) {
             return table.querySelector('tr.eq-loan-row[data-id="' + id + '"]');
         }
-        function toast(msg, type) {
-            if (typeof window.showToast === 'function') window.showToast(msg, type);
+        function toast(msg, type, ms) {
+            if (typeof window.showToast === 'function') window.showToast(msg, type, ms);
         }
         /* POST as an AJAX call. Always resolves to { ok, data } (data is {} if the reply was not JSON);
            rejects on a network error or after 25 s so a button can never stay stuck on a spinner. */
@@ -7401,16 +7420,25 @@ function psSelectFmt(btn) {
             bumpTab(prev === 'overdue' ? 'overdue' : (prev === 'pickup' ? 'pickup' : 'active'), -1);
         }
 
-        /* Notice button states. A faculty member can be noticed once per day, so after a notice every
-           overdue row of that faculty shows "Sent today" (disabled) until midnight. */
-        var NOTICE_LOCK_TIP = 'A notice was already sent to this faculty today. You can send another one tomorrow.';
+        /* A faculty member can be noticed once per day; keep locked buttons clickable to explain why. */
+        var NOTICE_LOCK_TIP = 'This faculty member has already been notified today. Please try again tomorrow.';
+        table.addEventListener('click', function (event) {
+            var target = event.target;
+            var btn = target && target.closest ? target.closest('[data-notice-btn][data-notice-locked="1"]') : null;
+            if (!btn || !table.contains(btn)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            toast(NOTICE_LOCK_TIP, 'warning', 3000);
+        }, true);
         function noticeIcon(name) {
             return '<span class="material-symbols-outlined" style="font-size:14px;">' + name + '</span> ';
         }
         function lockNoticeBtn(btn, unlockTs) {
             if (!btn) return;
             btn.removeAttribute('aria-busy');
-            btn.disabled = true;
+            btn.disabled = false;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.dataset.noticeLocked = '1';
             btn.dataset.unlockTs = String(unlockTs || 0);
             btn.classList.remove('ps-btn--outline');
             btn.classList.add('ps-btn--ghost');
@@ -7421,7 +7449,9 @@ function psSelectFmt(btn) {
             var tr = btn.closest('tr.eq-loan-row');
             var n = tr ? (parseInt(tr.dataset.noticeCount || '0', 10) || 0) : 0;
             delete btn.dataset.unlockTs;
+            delete btn.dataset.noticeLocked;
             btn.removeAttribute('aria-busy');
+            btn.removeAttribute('aria-disabled');
             btn.disabled = false;
             btn.classList.toggle('ps-btn--ghost', n > 0);
             btn.classList.toggle('ps-btn--outline', n === 0);
@@ -7448,18 +7478,6 @@ function psSelectFmt(btn) {
             if (tr) {
                 tr.dataset.noticeCount = String(d.notice_count || 1);
                 tr.dataset.noticeLast = d.last_label || '';
-                var c4 = tr.querySelector('td[data-col="col4"]');
-                if (c4) {
-                    var line = c4.querySelector('.eq-cell-sub[title^="Notice sent"]');
-                    if (!line) {
-                        line = document.createElement('div');
-                        line.className = 'eq-cell-sub';
-                        line.style.cssText = 'color:#059669;font-weight:500;display:flex;align-items:center;gap:3px;margin-top:2px;';
-                        c4.appendChild(line);
-                    }
-                    line.title = 'Notice sent: ' + (d.last_label || '');
-                    line.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px;">mark_email_read</span> Notice sent (just now)';
-                }
             }
             lockFacultyNotices(d.faculty_id, d.unlock_ts);
         }
@@ -7599,9 +7617,6 @@ function psSelectFmt(btn) {
                 setReturnSummary(3, d.dueLabel);
                 if (returnCondition) returnCondition.selectedIndex = 0;
                 if (returnNotes) returnNotes.value = '';
-                /* clear any leftover bundle warning from a previous submission */
-                var prevBanner = document.getElementById('manual-return-bundle-banner');
-                if (prevBanner) prevBanner.style.display = 'none';
             });
 
             var returnBusy = false;
@@ -7625,49 +7640,14 @@ function psSelectFmt(btn) {
                 postAjax('equipment-booking/api/manual-return.php', new FormData(returnForm))
                     .then(function (res) {
                         if (res.ok && res.data.status === 'success') {
-                            var remaining = (res.data.bundle_remaining || 0);
-                            if (remaining > 0) {
-                                /* Bundle: keep the modal open and show a warning banner */
-                                var bannerEl = document.getElementById('manual-return-bundle-banner');
-                                if (!bannerEl) {
-                                    bannerEl = document.createElement('div');
-                                    bannerEl.id = 'manual-return-bundle-banner';
-                                    bannerEl.style.cssText = 'margin:0 0 .75rem;padding:.7rem .9rem;border-radius:8px;background:#fff3cd;border:1px solid #ffc107;color:#856404;font-size:12.5px;display:flex;align-items:flex-start;gap:.5rem;';
-                                    var icon = document.createElement('span');
-                                    icon.className = 'material-symbols-outlined';
-                                    icon.style.cssText = 'font-size:16px;line-height:1.4;flex-shrink:0;';
-                                    icon.textContent = 'warning';
-                                    bannerEl.appendChild(icon);
-                                    var txt = document.createElement('span');
-                                    txt.id = 'manual-return-bundle-banner-text';
-                                    bannerEl.appendChild(txt);
-                                    var body = returnModal ? returnModal.querySelector('.ps-modal-body') : null;
-                                    if (body) body.insertBefore(bannerEl, body.firstChild);
-                                }
-                                var txtEl = document.getElementById('manual-return-bundle-banner-text');
-                                if (txtEl) {
-                                    txtEl.textContent = 'This item is part of a bundle. ' + remaining + ' other item' + (remaining === 1 ? '' : 's') + ' in this bundle ' + (remaining === 1 ? 'is' : 'are') + ' still on loan \u2014 return ' + (remaining === 1 ? 'it' : 'them') + ' separately.';
-                                }
-                                bannerEl.style.display = 'flex';
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            } else {
-                                /* Single item or last item in bundle: close modal as before */
-                                var bannerEl2 = document.getElementById('manual-return-bundle-banner');
-                                if (bannerEl2) bannerEl2.style.display = 'none';
-                                if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
-                                toast('Manual return recorded.');
-                                var row = loanRow(id);
-                                if (row) markRowReturned(row, res.data);
-                                if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
-                                afterLoanChange();
-                                /* the returned units are back in stock: refresh the Catalog numbers too */
-                                if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
-                            }
+                            if (typeof psCloseModal === 'function') psCloseModal('ps-return-modal');
+                            toast('Manual return recorded.');
+                            var row = loanRow(id);
+                            if (row) markRowReturned(row, res.data);
+                            if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);
+                            afterLoanChange();
+                            /* the returned units are back in stock: refresh the Catalog numbers too */
+                            if (typeof window.psRefreshInventoryTbody === 'function') window.psRefreshInventoryTbody();
                         } else {
                             toast(res.data.message || 'Could not record the return. Please try again.');
                         }
@@ -7703,13 +7683,13 @@ function psSelectFmt(btn) {
                 var tr = trigger.closest('tr.eq-loan-row');
                 if (!tr) return;
                 var d = tr.dataset;
-                var days = Math.max(1, parseInt(d.daysOverdue || '0', 10) || 1);
+                var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
                 var due = d.dueLabel || d.returnDateDisplay || 'the due date';
                 if (noticeId) noticeId.value = d.id || '';
                 setNoticeSummary(0, d.borrower);
                 setNoticeSummary(1, d.idNumber);
                 setNoticeSummary(2, d.equipment + (d.qty && d.qty !== '1' ? ' \u00d7' + d.qty : ''));
-                setNoticeSummary(3, days + ' day' + (days === 1 ? '' : 's'));
+                setNoticeSummary(3, overdueBy);
 
                 // Show "notice already sent" warning banner inside the modal
                 var histAlert = document.getElementById('overdue-notice-history-alert');
@@ -7732,7 +7712,7 @@ function psSelectFmt(btn) {
                     noticePreview.textContent = 'Dear ' + (d.borrower || 'Borrower') + ',\n\n'
                         + 'This is an official overdue-return notice from PUPSync Admin. '
                         + (d.equipment || 'The borrowed equipment') + ' was due on ' + due + ' and is now '
-                        + days + ' day' + (days === 1 ? '' : 's') + ' overdue.\n\n'
+                        + 'overdue by ' + overdueBy + '.\n\n'
                         + 'Please return this equipment to the Admin Office immediately. '
                         + 'Your borrowing access remains blocked until the return is recorded.\n\n'
                         + 'PUPSync Admin';
@@ -7763,7 +7743,7 @@ function psSelectFmt(btn) {
                         } else if (d.code === 'already_sent_today') {
                             /* once per faculty per day: another admin (or an earlier click) already noticed them */
                             if (typeof psCloseModal === 'function') psCloseModal('ps-notice-modal');
-                            toast(d.message || NOTICE_LOCK_TIP, 'warning');
+                            toast(NOTICE_LOCK_TIP, 'warning', 3000);
                             lockFacultyNotices(d.faculty_id, d.unlock_ts);
                         } else {
                             toast(d.message || 'Could not send the overdue notice. Please try again.');

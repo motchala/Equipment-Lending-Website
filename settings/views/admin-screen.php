@@ -294,7 +294,15 @@
                         </h3>
                     </div>
                     <div class="info-card-body" style="padding:0.5rem 1.25rem 1.25rem;">
-                        <div class="hc-faq-list">
+                        <?php
+        /* Numbers and wording quoted in the answers below come from Settings → Arbitration, so they always match what the Super Admin saved. */
+        require_once PS_ROOT . '/shared/core/operating-hours.php';
+        $hh = ps_operating_hours(isset($conn) && $conn instanceof mysqli ? $conn : null);
+        $hq = $hh['equip'];
+        $hr = $hh['room'];
+        $hh_low = (isset($conn) && $conn instanceof mysqli) ? (int)ArbitrationConfig::get($conn, 'low_stock_threshold') : 2;
+        ?>
+        <div class="hc-faq-list">
 
                             <details class="hc-faq-item rxm-phone-only">
                                 <summary class="hc-faq-q">
@@ -319,8 +327,8 @@
                                 </summary>
                                 <div class="hc-faq-a">
                                     Go to <strong>Equipment → Loans → Waiting</strong>, then click <strong>Approve</strong> or <strong>Decline</strong>. Both ask for a short note (at least 5 characters). When a faculty member requested several items at once, <strong>Approve all</strong> approves the whole bundle and gives them one Claim QR. Faculty see the result in their Notifications and My Activity.<br><br>
-                                    A <strong>same-day</strong> request for a single item is decided by the system straight away, based on availability and the borrowing rules, so nothing waits for you. <strong>Later-date</strong> requests, and <strong>Borrow All</strong> requests for several items, wait here. If the faculty attached a request letter (recommended, not required), open it from the document chip before deciding. A request nobody decides before its borrow date has passed is declined automatically.<br><br>
-                                    Students who borrow with a faculty code do not need approval. Those loans go straight to <strong>Pickup</strong>.
+                                    A <strong>same-day</strong> request (one item or <strong>Borrow All</strong>) stays Pending for <?= (int)$hq['bufferMin'] ?> minutes. You can approve or decline it here in that time; if nobody does, the system approves it when the equipment is free and declines it otherwise. <strong>Later-date</strong> requests wait here until an admin decides. If the faculty attached a request letter (<?= $hq['letterRequired'] ? 'required for later dates' : 'recommended, not required' ?>), open it from the document chip before deciding. A later-date request nobody decides by 12:01 AM on its borrow date is declined automatically.<br><br>
+                                    Requests students make with a faculty code follow the same steps and also appear under <strong>Waiting</strong>. Each student can request up to <?= (int)$hq['maxStudentItems'] ?> different item<?= $hq['maxStudentItems'] === 1 ? '' : 's' ?>, and a faculty member can authorize up to <?= (int)$hq['maxStudentSlots'] ?> student<?= $hq['maxStudentSlots'] === 1 ? '' : 's' ?> a day.
                                 </div>
                             </details>
 
@@ -362,7 +370,7 @@
                                 </summary>
                                 <div class="hc-faq-a">
                                     Open <strong>Equipment → Loans → Overdue</strong>. Click <strong>Send Notice</strong> to remind the borrower in their PUPSync notification inbox, or <strong>Manual Return</strong> if the item is already back.<br><br>
-                                    While equipment is overdue, that faculty member cannot borrow more equipment or issue student codes. Room reservations are not affected. Faculty can also extend an item themselves (up to 2 times, if nobody else needs it). Extended loans show <em>Extended ×N</em> under the due date, and the original lateness stays on record.
+                                    <?= $hq['overdueBlock'] ? 'While equipment is overdue, that faculty member cannot borrow more equipment or issue student codes. ' : '' ?>Room reservations are not affected. <?php if ($hq['maxExtensions'] > 0): ?>Faculty can also extend an item themselves (once, if nobody else needs it). Extended loans are marked under the due date, and the original lateness stays on record.<?php else: ?>Extending loans is turned off in Settings → Arbitration, so faculty cannot extend an item. The lateness stays on record.<?php endif; ?>
                                 </div>
                             </details>
 
@@ -373,7 +381,7 @@
                                 </summary>
                                 <div class="hc-faq-a">
                                     Go to <strong>Equipment → Catalog</strong>.<span class="rxm-desktop-only"> Fill in the item name, category, quantity and condition (Good, Fair or For Repair). A photo (JPG or PNG, up to 2 MB) is optional. Click <strong>Save Equipment</strong>.<br><br></span><span class="rxm-phone-only"> Adding new equipment is done on a desktop or a larger screen.<br><br></span>
-                                    To change an item, tap its edit button. <strong>Archive Item</strong> in the edit window hides it from faculty and keeps its history. Archived items are listed at the bottom of the Catalog, where you can <strong>Restore</strong> them<span class="rxm-desktop-only"> or delete them permanently (this cannot be undone)</span>. The Dashboard's <strong>Stock watch</strong> lists items with 2 or fewer units.
+                                    To change an item, tap its edit button. <strong>Archive Item</strong> in the edit window hides it from faculty and keeps its history. Archived items are listed at the bottom of the Catalog, where you can <strong>Restore</strong> them<span class="rxm-desktop-only"> or delete them permanently (this cannot be undone)</span>. The Dashboard's <strong>Stock watch</strong> lists items <?= $hh_low > 0 ? 'with ' . $hh_low . ' unit' . ($hh_low === 1 ? '' : 's') . ' or fewer' : 'that are out of stock' ?>.
                                 </div>
                             </details>
 
@@ -384,7 +392,7 @@
                                 </summary>
                                 <div class="hc-faq-a">
                                     Go to <strong>Facilities → Reservations</strong>. You can filter by All, Active, Waiting, Approved, Cancelled or Declined.<br><br>
-                                    <strong>Same-day</strong> reservations are confirmed automatically when the slot is free, so there is nothing to approve. <strong>Later-date</strong> reservations wait for an admin. Open the reservation and click <strong>Approve</strong> or <strong>Decline</strong> with a reason (at least 5 characters). If nobody decides by 12:01 AM on the reservation date, it is declined automatically. Requests students make with a faculty code are the exception: they stay open until the reservation has ended. A request letter, when the faculty attached one, opens from the reservation details. Any admin can decide these.<br><br>
+                                    <?php if ($hr['sameDayAuto']): ?><strong>Same-day</strong> reservations by faculty stay Pending for <?= (int)$hr['bufferMin'] ?> minutes. You can approve or decline them in that time; if nobody does, they are confirmed when the slot is free and declined otherwise.<?php else: ?><strong>Same-day</strong> reservations wait for an admin, like later-date ones.<?php endif; ?> <strong>Later-date</strong> reservations wait for an admin. Open the reservation and click <strong>Approve</strong> or <strong>Decline</strong> with a reason (at least 5 characters). <?php if ($hr['expiryMode'] === 'day'): ?>If nobody decides by 12:01 AM on the reservation date, it is declined automatically. Requests students make with a faculty code are the exception: they always wait for an admin and stay open until the reservation has ended.<?php elseif ($hr['expiryMode'] === 'start'): ?>If nobody decides by the start time, it is declined automatically. Requests students make with a faculty code are the exception: they always wait for an admin and stay open until the reservation has ended.<?php else: ?>Nothing is declined automatically, so every request stays until an admin decides.<?php endif; ?> A request letter, when the faculty attached one<?= $hr['letterRequired'] ? ' (required for later dates)' : '' ?>, opens from the reservation details. Any admin can decide these.<br><br>
                                     <?php require_once PS_ROOT . '/shared/core/operating-hours.php'; $hh = ps_operating_hours(isset($conn) && $conn instanceof mysqli ? $conn : null); /* live values from Settings → Arbitration */ ?>
                                     Faculty can book from <?= htmlspecialchars($hh['room']['hoursTo']) ?>, <?= htmlspecialchars($hh['room']['daysLong']) ?>, up to <?= htmlspecialchars($hh['room']['aheadLabel']) ?> ahead, and can hold at most <?= (int)$hh['room']['maxActive'] ?> active reservation<?= (int)$hh['room']['maxActive'] === 1 ? '' : 's' ?> at a time.
                                 </div>
@@ -396,7 +404,7 @@
                                     <span class="material-symbols-outlined hc-faq-chevron">expand_more</span>
                                 </summary>
                                 <div class="hc-faq-a">
-                                    In <strong>Facilities → Reservations</strong>, open the approved reservation and click <strong>Cancel reservation</strong>. The faculty member is notified by email, and anyone on the waitlist for that slot is told it is free. A reservation cannot be cancelled within 1 hour of its start time.
+                                    In <strong>Facilities → Reservations</strong>, open the approved reservation and click <strong>Cancel reservation</strong>. The faculty member is notified by email, and anyone on the waitlist for that slot is told it is free. Admins can cancel at any time. Faculty can cancel an approved reservation <?= $hr['cancelMin'] > 0 ? 'until ' . htmlspecialchars($hr['cancelLabel']) . ' before it starts' : 'until it starts' ?>.
                                 </div>
                             </details>
 

@@ -41,15 +41,37 @@
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    // Manila uses a fixed UTC+08 offset; local date objects below are calendar anchors only.
+    function manilaParts(timestamp) {
+        var shifted = new Date(timestamp + 8 * 60 * 60 * 1000);
+        return {
+            year: shifted.getUTCFullYear(),
+            month: shifted.getUTCMonth(),
+            day: shifted.getUTCDate(),
+            hour: shifted.getUTCHours(),
+            minute: shifted.getUTCMinutes()
+        };
+    }
+    function manilaNow() {
+        var p = manilaParts(Date.now());
+        return {
+            date: new Date(p.year, p.month, p.day, 12),
+            minutes: p.hour * 60 + p.minute
+        };
+    }
+    function manilaYmd(d) {
+        var p = manilaParts(d.getTime());
+        return p.year + '-' + pad(p.month + 1) + '-' + pad(p.day);
+    }
     function toInt(v, d) { var n = parseInt(v, 10); return isNaN(n) ? (d || 0) : n; }
     function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
     function icon(name) { return '<span class="material-symbols-outlined" aria-hidden="true">' + name + '</span>'; }
     function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }   /* LOCAL parts: toISOString() is UTC */
     function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
     function parseYmd(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
-    function todayStr() { return ymd(new Date()); }
+    function todayStr() { return ymd(manilaNow().date); }
     function isSunday(s) { return parseYmd(s).getDay() === 0; }
-    function nowMin() { var n = new Date(); return n.getHours() * 60 + n.getMinutes(); }
+    function nowMin() { return manilaNow().minutes; }
     function hhmm(m) { return pad(Math.floor(m / 60)) + ':' + pad(m % 60); }
     function toMin(t) { var p = String(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
     function clock(m) { var h = Math.floor(m / 60) % 24; return ((h % 12) || 12) + ':' + pad(m % 60) + ' ' + (h < 12 ? 'AM' : 'PM'); }
@@ -372,7 +394,7 @@
     function borrowDates() {
         var r = rules(), out = [];
         for (var o = 0; o <= r.ahead; o++) {
-            var d = ymd(addDays(new Date(), o));
+            var d = ymd(addDays(manilaNow().date, o));
             if (o > 0 && isSunday(d)) continue;
             var avail = o !== 0 || (!isSunday(d) && nowMin() <= r.lastStart);
             out.push({ value: d, available: avail, label: o === 0 ? 'Today · ' + niceDate(d) : niceDate(d) });
@@ -685,7 +707,7 @@
                 html += '<p class="bf-rp-label">Recommended for you</p><div class="bf-quick-grid">' + mine.map(function (r) {
                     var a = parseTs(r.start), z = parseTs(r.end);
                     var now = new Date();
-                    var grp = (a && z && a <= now && now < z) ? 'Using now' : (a && ymd(a) === todayStr() ? 'Later today' : (a ? dayLabel(a) : ''));
+                    var grp = (a && z && a <= now && now < z) ? 'Using now' : (a && manilaYmd(a) === todayStr() ? 'Later today' : (a ? dayLabel(a) : ''));
                     var sub = (a && z ? rangeLabel(a, z) + ' · ' : '') + esc(r.building || '');
                     return '<button type="button" class="bf-quick" data-bf="rp-room" data-id="' + toInt(r.room_id) + '">' + icon('event_available') +
                         '<span class="bf-quick-txt"><strong>' + esc(r.name) + '</strong><small>' + sub + '</small></span>' +
@@ -776,14 +798,21 @@
     /* time helpers for the labels above */
     function parseTs(s) {
         var m = String(s || '').match(/(\d+)-(\d+)-(\d+)[ T](\d+):(\d+)/);
-        return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+        return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5])) : null;
     }
-    function hm(d) { return ((d.getHours() % 12) || 12) + (d.getMinutes() ? ':' + pad(d.getMinutes()) : ''); }
-    function mer(d) { return d.getHours() < 12 ? 'AM' : 'PM'; }
+    function hm(d) {
+        var p = manilaParts(d.getTime());
+        return ((p.hour % 12) || 12) + (p.minute ? ':' + pad(p.minute) : '');
+    }
+    function mer(d) { return manilaParts(d.getTime()).hour < 12 ? 'AM' : 'PM'; }
     function rangeLabel(a, b) { return mer(a) === mer(b) ? hm(a) + '–' + hm(b) + ' ' + mer(b) : hm(a) + ' ' + mer(a) + ' – ' + hm(b) + ' ' + mer(b); }
     function dayLabel(d) {
-        var diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - parseYmd(todayStr())) / 86400000);
-        return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        var p = manilaParts(d.getTime());
+        var day = new Date(p.year, p.month, p.day, 12);
+        var today = parseYmd(todayStr());
+        today.setHours(12, 0, 0, 0);
+        var diff = Math.round((day - today) / 86400000);
+        return diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : day.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
     }
 
     /* ---- choosing a room ------------------------------------------------ */

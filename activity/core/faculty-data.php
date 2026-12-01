@@ -34,11 +34,11 @@
  *                      the cancellation cutoff before the start). The first row of a bundle offers "Cancel all".
  *                      Rules and side effects: core/borrow-cancellation.php. A cancelled request moves to
  *                      History as "Cancelled".
- *   Extend             offered once per loan, when the item is Overdue or within 15 minutes of its return
- *                      time. Overdue: until the next open day (Monday if tomorrow is Sunday). Rules and
- *                      availability check: core/borrow-extension.php. A granted extension REPLACES the return
- *                      moment and puts the loan back to On Loan (active) whatever it was before; the earlier
- *                      overdue is not carried over, and the loan is judged against the new time.
+ *   Extend             offered once per loan from 15 minutes before its return time through the one-hour
+ *                      grace period, and after it becomes overdue. During grace, normal choices are counted
+ *                      from now; overdue loans can extend until the next open day (Monday if tomorrow is
+ *                      Sunday). Rules and availability check: core/borrow-extension.php. A granted extension
+ *                      REPLACES the return moment and puts the loan back to On Loan (active).
  *   Student requests   requests a student filed with this faculty member's code are the
  *                      faculty member's responsibility, so they are listed here (and count)
  *                      like everywhere else, and are marked with the student's name.
@@ -82,7 +82,7 @@ function fact_eq_housekeeping(mysqli $conn): void
     // Undecided requests past their deadline are declined; missed same-day requests are decided
     require_once __DIR__ . '/../../equipment-booking/core/auto-approve-tick.php';
     equipment_auto_approve_tick($conn);
-    // On Loan past the return time -> Overdue; uncollected bookings -> no-show; start-of-booking stock
+    // On Loan past the return time plus one-hour grace -> Overdue; uncollected bookings -> no-show; start-of-booking stock
     BookingSchedule::tick($conn);
 }
 
@@ -225,7 +225,7 @@ function fact_eq_load(mysqli $conn, string $faculty_id): array
                     'due_ts'      => $due->getTimestamp(),
                     'returned_ts' => $returnedAt !== '' ? (int)strtotime($returnedAt) : 0,
                     'extensions'  => max(0, fact_i($row, 'extension_count')),
-                    // Overdue, or still out but within 15 minutes of its return time: it can be extended once
+                    // Extendable in the final 15 minutes, during the one-hour grace, or once overdue
                     'can_extend'  => BorrowExtension::isExtendable($row, $now) && !BorrowExtension::atLimit($row),
                     'extend_limit' => BorrowExtension::isExtendable($row, $now) && BorrowExtension::atLimit($row),
                     // When it was really due, before any extension moved it (0 / '' when never extended)

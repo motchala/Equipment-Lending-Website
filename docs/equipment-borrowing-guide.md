@@ -72,10 +72,13 @@ You **cannot** borrow if the faculty member who gave you the code has an item th
 
 If a request has several items, they are **all approved or all declined together**.
 
+**Student requests are different:** A student borrowing with a faculty code always waits for an admin, including same-day requests. They have no 10-minute buffer and are never automatically approved. If nobody decides before the requested borrowing period ends, the request is declined automatically at that time.
+
 ### Later-date requests
 
 - An admin must approve them. They are **never approved automatically**.
-- If nobody decides, the request is **declined automatically at 12:01 AM on the day you wanted the equipment**. That way you find out with the whole day left to plan.
+- For faculty requests, if nobody decides, the request is **declined automatically at 12:01 AM on the day you wanted the equipment**. That way you find out with the whole day left to plan.
+- Student requests stay with the admin until the requested borrowing period ends; if still undecided then, they are declined automatically.
 
 ---
 
