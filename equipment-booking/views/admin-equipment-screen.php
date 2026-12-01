@@ -23,6 +23,7 @@
         $eq_now          = date('Y-m-d H:i:s');   // Asia/Manila
         $eq_now_ts       = time();
         $eq_tz           = new DateTimeZone('Asia/Manila');
+        $eq_today_dt     = new DateTimeImmutable($eq_today, $eq_tz);
         $eq_loan_rows    = [];
         $eq_loan_overdue = 0;
         $eq_loan_q = mysqli_query($conn, "SELECT r.*,
@@ -690,6 +691,18 @@
                                     $ldoc  = $r['_doc'] ?? null;
                                     $lbt   = !empty($r['borrow_time']) ? date('g:i A', strtotime($r['borrow_time'])) : '';
                                     $lrt   = !empty($r['return_time']) ? date('g:i A', strtotime($r['return_time'])) : '';
+                                    $lborrow_date = new DateTimeImmutable((string)$r['borrow_date'], $eq_tz);
+                                    $lstart_days = (int)$eq_today_dt->diff($lborrow_date)->format('%r%a');
+                                    $l_overdue_seconds = max(0, (int)($r['_late_seconds'] ?? 0));
+                                    if ($l_overdue_seconds < 60) {
+                                        $l_late_label = 'Late by less than 1m';
+                                    } elseif ($l_overdue_seconds < 3600) {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 60) . 'm';
+                                    } elseif ($l_overdue_seconds < 86400) {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 3600) . 'h';
+                                    } else {
+                                        $l_late_label = 'Late by ' . (int)floor($l_overdue_seconds / 86400) . 'd';
+                                    }
                                     $lstart_lbl = date('M d, Y', strtotime($r['borrow_date'])) . ($lbt !== '' ? ' · ' . $lbt : '');
                                     $ldue_lbl   = date('M d, Y', strtotime($r['return_date'])) . ($lrt !== '' ? ' · ' . $lrt : '');
                                     $lstudent = (string)($r['submitted_as'] ?? '') === 'student' && trim((string)($r['submitted_by_name'] ?? '')) !== '';
@@ -796,23 +809,13 @@
                                                 <div class="eq-cell-sub"><?php echo $lbt !== '' ? $lbt : '&mdash;'; ?></div>
                                             <?php elseif ($lst === 'scheduled'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['borrow_date'])); ?></div>
-                                                <div class="eq-cell-sub"><?php echo ($lbt !== '' ? $lbt . ' &middot; ' : '') . ($ldays > 0 ? 'in ' . $ldays . 'd' : 'today'); ?></div>
+                                                <div class="eq-cell-sub"><?php echo ($lbt !== '' ? $lbt . ' &middot; ' : '') . ($lstart_days > 0 ? 'in ' . $lstart_days . 'd' : 'today'); ?></div>
                                             <?php elseif ($lst === 'returned'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($lret)); ?></div>
                                                 <div class="eq-cell-sub"><?php echo date('g:i A', strtotime($lret)); ?></div>
                                             <?php elseif ($lst === 'overdue'): ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['return_date'])); ?></div>
-                                                <div class="eq-cell-sub" style="font-weight:400"><?php echo max(1, $ldays); ?>d overdue</div>
-                                                <?php if (!empty($eq_notices[(int)$r['id']])):
-                                                    $ninfo = $eq_notices[(int)$r['id']];
-                                                    $nSecs = max(0, time() - strtotime($ninfo['last_at']));
-                                                    $nAgo = $nSecs < 60 ? 'just now' : ($nSecs < 3600 ? floor($nSecs / 60) . 'm ago' : ($nSecs < 86400 ? floor($nSecs / 3600) . 'h ago' : ($nSecs < 172800 ? 'yesterday' : floor($nSecs / 86400) . 'd ago')));
-                                                ?>
-                                                    <div class="eq-cell-sub" style="color:#059669;font-weight:500;display:flex;align-items:center;gap:3px;margin-top:2px;" title="Notice sent: <?php echo date('M j, Y g:i A', strtotime($ninfo['last_at'])); ?>">
-                                                        <span class="material-symbols-outlined" style="font-size:12px;">mark_email_read</span>
-                                                        Notice sent (<?php echo $nAgo; ?>)
-                                                    </div>
-                                                <?php endif; ?>
+                                                <div class="eq-cell-sub" style="font-weight:400"><?php echo htmlspecialchars($l_late_label, ENT_QUOTES); ?></div>
                                             <?php else: ?>
                                                 <div class="eq-when"><?php echo date('M d', strtotime($r['return_date'])); ?></div>
                                                 <div class="eq-cell-sub"><?php echo $lrt !== '' ? $lrt : '&mdash;'; ?></div><?php if ((int)($r['extension_count'] ?? 0) > 0): $lext = (int)$r['extension_count']; ?><div class="eq-cell-sub" title="Extended <?php echo $lext; ?> time<?php echo $lext === 1 ? '' : 's'; ?><?php echo !empty($r['original_return_date']) ? ', was ' . date('M d', strtotime($r['original_return_date'])) : ''; ?>">+<?php echo $lext; ?> ext</div><?php endif; ?>
@@ -854,10 +857,10 @@
                                                         $hasNotice  = !empty($eq_notices[(int)$r['id']]);
                                                         $noticeLock = isset($eq_noticed_today[(string)($r['faculty_id'] ?? '')]);
                                                         $noticeTip  = $noticeLock
-                                                            ? 'A notice was already sent to this faculty today. You can send another one tomorrow.'
+                                                            ? 'This faculty member has already been notified today. Please try again tomorrow.'
                                                             : ($hasNotice ? 'Notice already sent (' . $eq_notices[(int)$r['id']]['count'] . 'x). Click to send another.' : 'Send overdue notice');
                                                     ?>
-                                                        <button type="button" class="ps-btn <?php echo ($hasNotice || $noticeLock) ? 'ps-btn--ghost' : 'ps-btn--outline'; ?> ps-btn--sm" data-action="ps-open-modal" data-modal="ps-notice-modal" data-notice-btn="1" <?php echo $noticeLock ? ' disabled data-unlock-ts="' . (int)$eq_notice_unlock . '"' : ''; ?> title="<?php echo htmlspecialchars($noticeTip, ENT_QUOTES); ?>">
+                                                        <button type="button" class="ps-btn <?php echo ($hasNotice || $noticeLock) ? 'ps-btn--ghost' : 'ps-btn--outline'; ?> ps-btn--sm" data-action="ps-open-modal" data-modal="ps-notice-modal" data-notice-btn="1" <?php echo $noticeLock ? ' aria-disabled="true" data-notice-locked="1" data-unlock-ts="' . (int)$eq_notice_unlock . '"' : ''; ?> title="<?php echo htmlspecialchars($noticeTip, ENT_QUOTES); ?>">
                                                             <span class="material-symbols-outlined" style="font-size:14px;"><?php echo ($hasNotice || $noticeLock) ? 'mark_email_read' : 'mail'; ?></span>
                                                             <?php echo $noticeLock ? 'Sent today' : ($hasNotice ? 'Notice (' . $eq_notices[(int)$r['id']]['count'] . ')' : 'Notice'); ?>
                                                         </button>

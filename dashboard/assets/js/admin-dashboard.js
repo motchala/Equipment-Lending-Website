@@ -7343,8 +7343,8 @@ function psSelectFmt(btn) {
         function loanRow(id) {
             return table.querySelector('tr.eq-loan-row[data-id="' + id + '"]');
         }
-        function toast(msg, type) {
-            if (typeof window.showToast === 'function') window.showToast(msg, type);
+        function toast(msg, type, ms) {
+            if (typeof window.showToast === 'function') window.showToast(msg, type, ms);
         }
         /* POST as an AJAX call. Always resolves to { ok, data } (data is {} if the reply was not JSON);
            rejects on a network error or after 25 s so a button can never stay stuck on a spinner. */
@@ -7420,16 +7420,25 @@ function psSelectFmt(btn) {
             bumpTab(prev === 'overdue' ? 'overdue' : (prev === 'pickup' ? 'pickup' : 'active'), -1);
         }
 
-        /* Notice button states. A faculty member can be noticed once per day, so after a notice every
-           overdue row of that faculty shows "Sent today" (disabled) until midnight. */
-        var NOTICE_LOCK_TIP = 'A notice was already sent to this faculty today. You can send another one tomorrow.';
+        /* A faculty member can be noticed once per day; keep locked buttons clickable to explain why. */
+        var NOTICE_LOCK_TIP = 'This faculty member has already been notified today. Please try again tomorrow.';
+        table.addEventListener('click', function (event) {
+            var target = event.target;
+            var btn = target && target.closest ? target.closest('[data-notice-btn][data-notice-locked="1"]') : null;
+            if (!btn || !table.contains(btn)) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            toast(NOTICE_LOCK_TIP, 'warning', 3000);
+        }, true);
         function noticeIcon(name) {
             return '<span class="material-symbols-outlined" style="font-size:14px;">' + name + '</span> ';
         }
         function lockNoticeBtn(btn, unlockTs) {
             if (!btn) return;
             btn.removeAttribute('aria-busy');
-            btn.disabled = true;
+            btn.disabled = false;
+            btn.setAttribute('aria-disabled', 'true');
+            btn.dataset.noticeLocked = '1';
             btn.dataset.unlockTs = String(unlockTs || 0);
             btn.classList.remove('ps-btn--outline');
             btn.classList.add('ps-btn--ghost');
@@ -7440,7 +7449,9 @@ function psSelectFmt(btn) {
             var tr = btn.closest('tr.eq-loan-row');
             var n = tr ? (parseInt(tr.dataset.noticeCount || '0', 10) || 0) : 0;
             delete btn.dataset.unlockTs;
+            delete btn.dataset.noticeLocked;
             btn.removeAttribute('aria-busy');
+            btn.removeAttribute('aria-disabled');
             btn.disabled = false;
             btn.classList.toggle('ps-btn--ghost', n > 0);
             btn.classList.toggle('ps-btn--outline', n === 0);
@@ -7467,18 +7478,6 @@ function psSelectFmt(btn) {
             if (tr) {
                 tr.dataset.noticeCount = String(d.notice_count || 1);
                 tr.dataset.noticeLast = d.last_label || '';
-                var c4 = tr.querySelector('td[data-col="col4"]');
-                if (c4) {
-                    var line = c4.querySelector('.eq-cell-sub[title^="Notice sent"]');
-                    if (!line) {
-                        line = document.createElement('div');
-                        line.className = 'eq-cell-sub';
-                        line.style.cssText = 'color:#059669;font-weight:500;display:flex;align-items:center;gap:3px;margin-top:2px;';
-                        c4.appendChild(line);
-                    }
-                    line.title = 'Notice sent: ' + (d.last_label || '');
-                    line.innerHTML = '<span class="material-symbols-outlined" style="font-size:12px;">mark_email_read</span> Notice sent (just now)';
-                }
             }
             lockFacultyNotices(d.faculty_id, d.unlock_ts);
         }
@@ -7744,7 +7743,7 @@ function psSelectFmt(btn) {
                         } else if (d.code === 'already_sent_today') {
                             /* once per faculty per day: another admin (or an earlier click) already noticed them */
                             if (typeof psCloseModal === 'function') psCloseModal('ps-notice-modal');
-                            toast(d.message || NOTICE_LOCK_TIP, 'warning');
+                            toast(NOTICE_LOCK_TIP, 'warning', 3000);
                             lockFacultyNotices(d.faculty_id, d.unlock_ts);
                         } else {
                             toast(d.message || 'Could not send the overdue notice. Please try again.');
