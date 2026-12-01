@@ -2636,7 +2636,7 @@
         return _psFetchPageDoc().then(function (doc) {
             const fresh = doc.querySelector('#eq-loan-table tbody');
             const live = document.querySelector('#eq-loan-table tbody');
-            if (!fresh || !live) return;
+            if (!fresh || !live) return false;
             live.innerHTML = fresh.innerHTML;
             doc.querySelectorAll('#eqLoanFilter [data-loan-filter]').forEach(function (f) {
                 const key = f.getAttribute('data-loan-filter');
@@ -2645,7 +2645,8 @@
                 if (cur && nw) { cur.textContent = nw.textContent; cur.className = nw.className; }
             });
             if (typeof window.psRefreshEquipmentLoans === 'function') window.psRefreshEquipmentLoans(true);   // keeps filter + page
-        }).then(function () { _psLoansBusy = false; return true; }, function (e) { _psLoansBusy = false; throw e; });
+            return true;
+        }).then(function (ok) { _psLoansBusy = false; return ok === true; }, function (e) { _psLoansBusy = false; throw e; });
     }
     // The live poller (admin-live-render.js) calls this when a request arrives or changes, so a new
     // student / faculty request shows up in Equipment > Loans without anyone reloading the page.
@@ -5962,6 +5963,14 @@ function psSelectFmt(btn) {
 
     function el(id) { return document.getElementById(id); }
     function has(v) { return v !== undefined && v !== null && String(v).trim() !== ''; }
+    function formatOverdueDuration(seconds) {
+        var minutes = Math.max(1, Math.floor(Math.max(0, Number(seconds) || 0) / 60));
+        if (minutes < 60) return minutes + ' ' + (minutes === 1 ? 'minute' : 'minutes');
+        var hours = Math.floor(minutes / 60);
+        if (hours < 24) return hours + ' ' + (hours === 1 ? 'hour' : 'hours');
+        var days = Math.floor(hours / 24);
+        return days + ' ' + (days === 1 ? 'day' : 'days');
+    }
     function txt(id, v) {
         var n = el(id);
         if (n) n.textContent = has(v) ? v : '\u2014';
@@ -5981,7 +5990,7 @@ function psSelectFmt(btn) {
         currentId = d.id;
 
         // ── header: status + when it was submitted ─────────────────────
-        var overdueBy = overdueDuration((Date.now() / 1000) - Number(d.dueTs));
+        var overdueBy = formatOverdueDuration((Date.now() / 1000) - Number(d.dueTs));
         var labels = {
             scheduled: 'Scheduled', returned: 'Returned',
             overdue: 'Overdue by ' + overdueBy,

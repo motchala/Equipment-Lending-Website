@@ -280,11 +280,13 @@
     /* ── Polling loop ────────────────────────────────────────────────────── */
     function startPolling() {
         let pollBusy = false;      // never let slow responses pile up
+        let pollAgain = false;     // retain live updates requested during an in-flight poll
         let lastSseAt = 0;         // when the SSE stream last pushed an update
         let lastPollAt = 0;        // when the data poll last ran
+        let pollErrorLogged = false;
 
         function doPoll() {
-            if (pollBusy) return;
+            if (pollBusy) { pollAgain = true; return; }
             pollBusy = true;
             lastPollAt = Date.now();
             fetch('equipment-booking/api/poll-requests-data.php', {
@@ -294,22 +296,30 @@
             })
                 .then(function (r) {
                     if (r.status === 401) return null;
-                    if (!r.ok) return null;
+                    if (!r.ok) throw new Error('Admin data poll failed: HTTP ' + r.status);
                     return r.json();
                 })
                 .then(function (data) {
-                    if (!data || data.error) return;
+                    if (!data) return;
+                    if (data.error || !data.stats) throw new Error('Admin data poll returned an invalid response.');
+                    pollErrorLogged = false;
 
                     const prev = window._adminLastStats || {};
                     const curr = data.stats;
 
                     applyUpdate(data);
 
-                    // Equipment > Loans is built by the server, not by this script: re-read it whenever the
-                    // numbers move (a new request, an approval, a return), so new requests are listed at once.
+                    // Equipment > Loans is built by the server, not by this script: re-read it whenever
+                    // request data changes so every loan status table stays current.
                     const sig = [curr.waiting, curr.approved, curr.overdue, curr.declined, curr.total_req, data.last_return || '', data.loans_sig || ''].join('|');
                     if (window._adminLoansSig === undefined) {
-                        window._adminLoansSig = sig;                       // first poll: the page was just rendered
+                        // The page can become stale between its PHP render and this first poll. Keep the
+                        // signature unset until the live table has been refreshed successfully.
+                        if (!document.hidden && typeof window.psRefreshLoansTable === 'function') {
+                            window.psRefreshLoansTable().then(function (ok) {
+                                if (ok) window._adminLoansSig = sig;
+                            });
+                        }
                     } else if (sig !== window._adminLoansSig && !document.hidden
                         && typeof window.psRefreshLoansTable === 'function') {
                         // Remember this state only once the table really refreshed, so a failed
@@ -336,8 +346,19 @@
 
                     window._adminLastStats = curr;
                 })
-                .catch(function () { })
-                .then(function () { pollBusy = false; });
+                .catch(function (error) {
+                    if (!pollErrorLogged) {
+                        console.error('[PUPSync] Could not refresh admin equipment data.', error);
+                        pollErrorLogged = true;
+                    }
+                })
+                .then(function () {
+                    pollBusy = false;
+                    if (pollAgain) {
+                        pollAgain = false;
+                        doPoll();
+                    }
+                });
         }
 
         window.adminDoPoll = doPoll;   // expose globally for inventory/faculty AJAX callers

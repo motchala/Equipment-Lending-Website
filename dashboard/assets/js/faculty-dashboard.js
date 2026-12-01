@@ -2271,7 +2271,7 @@
         // while the tab is open) — not on every check. The very first call
         // just establishes the baseline; the initial-load toast (if any) is
         // handled server-side via the session-gated data-should-show flag.
-        if (_prevOverdueCount !== null && overdueCount > 0 && _prevOverdueCount === 0 && notifFamilyOn('overdue')) {
+        if (window.OVERDUE_BLOCK_ENABLED && _prevOverdueCount !== null && overdueCount > 0 && _prevOverdueCount === 0 && notifFamilyOn('overdue')) {
             showOverdueToast();
         }
         _prevOverdueCount = overdueCount;
