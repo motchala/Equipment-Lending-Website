@@ -25,6 +25,7 @@ date_default_timezone_set('Asia/Manila');
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
+header('Content-Security-Policy: default-src \'none\'');
 
 $expected = (string)($_ENV['CRON_TOKEN'] ?? '');
 if (strlen($expected) < 16) {
