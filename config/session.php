@@ -63,10 +63,10 @@ if (session_status() === PHP_SESSION_NONE) {
 if (empty($_COOKIE[REMEMBER_ME_COOKIE ?? 'pupsync_remember'])) {
     $now = time();
 
-    if (!empty($_SESSION['admin'])) {
-        $idle_limit = 1 * 60; // TESTING ONLY: 1 minute — restore to 2 * 3600 before go-live
+        if (!empty($_SESSION['admin'])) {
+        $idle_limit = 2 * 3600; // 2 hours for admin/Super Admin
     } elseif (!empty($_SESSION['faculty_id'])) {
-        $idle_limit = 1 * 60; // TESTING ONLY: 1 minute — restore to 8 * 3600 before go-live
+        $idle_limit = 8 * 3600; // 8 hours for faculty
     } else {
         $idle_limit = null;
     }
@@ -74,10 +74,14 @@ if (empty($_COOKIE[REMEMBER_ME_COOKIE ?? 'pupsync_remember'])) {
     if ($idle_limit !== null) {
         $last_activity = (int)($_SESSION['_last_activity'] ?? $now);
         if (($now - $last_activity) > $idle_limit) {
-            // Session has been idle too long — destroy it cleanly
+            // Session has been idle too long — destroy it cleanly.
+            // Do NOT call session_start() again here: on some shared hosts
+            // (InfinityFree) a second session_start() in the same request
+            // causes a fatal error. The empty session is enough — every
+            // authenticated page checks for the session variables and
+            // redirects to the sign-in page when they are missing.
             session_unset();
             session_destroy();
-            session_start(); // fresh session for the redirect
         } else {
             $_SESSION['_last_activity'] = $now; // refresh the timestamp
         }
