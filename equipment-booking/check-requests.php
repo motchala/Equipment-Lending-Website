@@ -1,5 +1,4 @@
 <?php
-require_once __DIR__ . '/../config/security-headers.php';
 require_once __DIR__ . '/../config/db.php';
 $conn = getDB();
 header('Content-Type: text/plain');

@@ -1,5 +1,4 @@
 <?php
-// @version 2
 require_once __DIR__ . '/site-paths.php';
 require_once PS_ROOT . '/config/env.php';
 load_env();
@@ -8,23 +7,14 @@ ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
-// csp vulnerability fix: generate a nonce for inline scripts/styles, and send the
-// Content-Security-Policy header. admin-dashboard.php has PHP-generated dynamic
-// inline styles across many view partials that cannot be replaced with static CSS classes.
-// 'unsafe-inline' is therefore required for style-src on this page.
-// Script-src uses a nonce so inline scripts are still protected.
-// NOTE: 'unsafe-inline' is intentionally kept for style-src only. It is not a nonce bypass:
-// browsers treat nonce and unsafe-inline independently for script-src vs style-src.
+// csp vulnerability fix: generate a nonce for inline scripts/styles (future-proofing,
+// matches the pattern used on landing-page.php / faculty-dashboard.php / student-dashboard.php)
+// and send the Content-Security-Policy header. admin-dashboard.php currently has no inline
+// <script> or <style> blocks (only style="" attributes), so 'unsafe-inline' is included for
+// style-src to avoid breaking the 150+ inline style attributes already in use.
 $csp_nonce = base64_encode(random_bytes(16));
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$csp_nonce}' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self' https://fcm.googleapis.com https://updates.push.services.mozilla.com; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
 header("X-Frame-Options: DENY");
-// CORS lockdown: remove any Access-Control-Allow-Origin header the host may inject.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
 
 // admin-dashboard-functions.php
 require_once __DIR__ . '/../../config/session.php';

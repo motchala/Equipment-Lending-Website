@@ -5,25 +5,11 @@ ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
-header_remove('X-Powered-By');
-header('Server: Web Server');
-header('X-Content-Type-Options: nosniff');
 $csp_nonce = base64_encode(random_bytes(16));
-// HSTS: only sent over HTTPS to avoid breaking plain-HTTP local dev
-if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
-    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-}
 // The student portal no longer uses Bootstrap / Font Awesome, so only Google Fonts (CSS + font files)
 // and the QR library (jsDelivr) are allowed beyond 'self'.
-header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$csp_nonce}' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
+header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$csp_nonce}' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
 header("X-Frame-Options: DENY");
-// CORS lockdown: remove any Access-Control-Allow-Origin header the host may inject.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
 
 require_once __DIR__ . '/config/session.php';      // needed to read the one-shot role-splash flag
 require_once __DIR__ . '/auth/core/role-splash.php';
@@ -97,7 +83,7 @@ try {
     <main class="st-main" id="main">
 
         <noscript>
-            <div class="st-alert is-error">JavaScript is required to use the student portal.</div>
+            <div class="st-alert is-error" style="display:flex">JavaScript is required to use the student portal.</div>
         </noscript>
 
         <!-- Progress (hidden on the home screen) -->

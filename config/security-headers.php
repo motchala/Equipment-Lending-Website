@@ -24,18 +24,7 @@ header('Server: Web Server');
 // ── Anti-clickjacking ─────────────────────────────────────────────────────────
 // X-Frame-Options covers older browsers; CSP frame-ancestors covers modern ones.
 header("X-Frame-Options: DENY");
-
-// ── CORS lockdown ─────────────────────────────────────────────────────────────
-// InfinityFree (and some other shared hosts) inject Access-Control-Allow-Origin: *
-// at the server level. Remove every CORS header so the browser enforces the
-// Same-Origin Policy instead of allowing arbitrary cross-domain reads.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
-header("Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
+header("Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
 
 // ── HSTS (HTTPS-only) ─────────────────────────────────────────────────────────
 $is_https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')

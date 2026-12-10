@@ -19,24 +19,10 @@ error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
 // Per-page CSP with a nonce, same as the other entry pages. No inline styles or handlers here.
-header_remove('X-Powered-By');
-header('Server: Web Server');
-header('X-Content-Type-Options: nosniff');
 $csp_nonce = base64_encode(random_bytes(16));
-// HSTS: only sent over HTTPS to avoid breaking plain-HTTP local dev
-if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
-    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-}
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$csp_nonce}'; style-src 'self' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
 header('X-Frame-Options: DENY');
 header('Cache-Control: no-store');
-// CORS lockdown: remove any Access-Control-Allow-Origin header the host may inject.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
 
 require_once PS_ROOT . '/config/session.php';
 require_once PS_ROOT . '/config/csrf.php';

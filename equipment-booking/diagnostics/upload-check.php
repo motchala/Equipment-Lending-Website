@@ -13,17 +13,8 @@ if (!isset($_SESSION['admin']) || $_SESSION['admin'] !== true) {
 }
 require_once PS_ROOT . '/shared/core/cloudinary.php';
 
-$csp_nonce = base64_encode(random_bytes(16));
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
-header_remove('X-Powered-By');
-header('Server: Web Server');
-header('X-Content-Type-Options: nosniff');
-// HSTS: only sent over HTTPS to avoid breaking plain-HTTP local dev
-if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
-    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-}
-header("Content-Security-Policy: default-src 'self'; style-src 'nonce-{$csp_nonce}'; script-src 'none'; frame-ancestors 'none';");
 
 $rows = [];
 function row(string $label, bool $ok, string $detail = ''): void
@@ -78,7 +69,7 @@ if ($url !== '') {
 <!doctype html>
 <meta charset="utf-8">
 <title>Upload check</title>
-<style nonce="<?php echo htmlspecialchars($csp_nonce, ENT_QUOTES, 'UTF-8'); ?>">
+<style>
 body{font:15px/1.5 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem}
 td,th{padding:6px 10px;border-bottom:1px solid #ddd;text-align:left;vertical-align:top}
 .ok{color:#0a7d2c;font-weight:700}.bad{color:#b00020;font-weight:700}

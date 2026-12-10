@@ -25,22 +25,6 @@ date_default_timezone_set('Asia/Manila');
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
-header('Content-Security-Policy: default-src \'none\'; frame-ancestors \'none\'');
-header('X-Frame-Options: DENY');
-header_remove('X-Powered-By');
-header('Server: Web Server');
-header('X-Content-Type-Options: nosniff');
-// HSTS: only sent over HTTPS to avoid breaking plain-HTTP local dev
-if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
-    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
-}
-// CORS lockdown: remove any Access-Control-Allow-Origin header the host may inject.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
 
 $expected = (string)($_ENV['CRON_TOKEN'] ?? '');
 if (strlen($expected) < 16) {

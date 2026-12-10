@@ -8,20 +8,10 @@ ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
-// csp vulnerability fix: generate a nonce for inline scripts/styles, and send the
-// Content-Security-Policy header. faculty-dashboard.php has PHP-generated dynamic
-// inline styles across many view partials that cannot be expressed as CSS classes.
-// Script-src is protected by the nonce; 'unsafe-inline' applies only to style-src.
+// csp vulnerability fix: generate a nonce for inline scripts and styles, and include it in the CSP header
 $csp_nonce = base64_encode(random_bytes(16));
 header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-{$csp_nonce}' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://res.cloudinary.com; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'self';");
 header("X-Frame-Options: DENY");
-// CORS lockdown: remove any Access-Control-Allow-Origin header the host may inject.
-header_remove('Access-Control-Allow-Origin');
-header_remove('Access-Control-Allow-Methods');
-header_remove('Access-Control-Allow-Headers');
-header_remove('Access-Control-Allow-Credentials');
-header_remove('Access-Control-Expose-Headers');
-header_remove('Access-Control-Max-Age');
 
 require_once PS_ROOT . '/config/session.php';
 require_once PS_ROOT . '/config/csrf.php';
