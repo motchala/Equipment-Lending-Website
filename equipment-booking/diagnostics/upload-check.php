@@ -16,6 +16,13 @@ require_once PS_ROOT . '/shared/core/cloudinary.php';
 $csp_nonce = base64_encode(random_bytes(16));
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store');
+header_remove('X-Powered-By');
+header('Server: Web Server');
+header('X-Content-Type-Options: nosniff');
+// HSTS: only sent over HTTPS to avoid breaking plain-HTTP local dev
+if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
+    header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+}
 header("Content-Security-Policy: default-src 'self'; style-src 'nonce-{$csp_nonce}'; script-src 'none'; frame-ancestors 'none';");
 
 $rows = [];

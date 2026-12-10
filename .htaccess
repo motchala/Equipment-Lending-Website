@@ -26,6 +26,11 @@ Options -Indexes
 
     Header unset Access-Control-Allow-Origin
     Header always unset Access-Control-Allow-Origin
+    Header always unset Access-Control-Allow-Methods
+    Header always unset Access-Control-Allow-Headers
+    Header always unset Access-Control-Allow-Credentials
+    Header always unset Access-Control-Expose-Headers
+    Header always unset Access-Control-Max-Age
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
 
     # NOTE: Cookie HttpOnly/SameSite flags are set directly by PHP (session.php,
