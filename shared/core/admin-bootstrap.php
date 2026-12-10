@@ -7,12 +7,11 @@ ini_set('display_startup_errors', '0');
 error_reporting(E_ALL);
 ini_set('log_errors', '1');
 
-// csp vulnerability fix: generate a nonce for inline scripts/styles (future-proofing,
-// matches the pattern used on landing-page.php / faculty-dashboard.php / student-dashboard.php)
-// and send the Content-Security-Policy header. admin-dashboard.php has PHP-generated dynamic
-// inline styles (e.g. style="width:[php: $pct]%") across many view partials that cannot
-// be replaced with static CSS classes. 'unsafe-inline' is therefore required for style-src on
-// this page. Script-src uses a nonce so inline scripts are still protected.
+// csp vulnerability fix: generate a nonce for inline scripts/styles, and send the
+// Content-Security-Policy header. admin-dashboard.php has PHP-generated dynamic
+// inline styles across many view partials that cannot be replaced with static CSS classes.
+// 'unsafe-inline' is therefore required for style-src on this page.
+// Script-src uses a nonce so inline scripts are still protected.
 // NOTE: 'unsafe-inline' is intentionally kept for style-src only. It is not a nonce bypass:
 // browsers treat nonce and unsafe-inline independently for script-src vs style-src.
 $csp_nonce = base64_encode(random_bytes(16));
