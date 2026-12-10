@@ -64,9 +64,9 @@ if (empty($_COOKIE[REMEMBER_ME_COOKIE ?? 'pupsync_remember'])) {
     $now = time();
 
     if (!empty($_SESSION['admin'])) {
-        $idle_limit = 2 * 3600; // 2 hours for admin/Super Admin
+        $idle_limit = 1 * 60; // TESTING ONLY: 1 minute — restore to 2 * 3600 before go-live
     } elseif (!empty($_SESSION['faculty_id'])) {
-        $idle_limit = 8 * 3600; // 8 hours for faculty
+        $idle_limit = 1 * 60; // TESTING ONLY: 1 minute — restore to 8 * 3600 before go-live
     } else {
         $idle_limit = null;
     }
