@@ -1,4 +1,5 @@
 <?php
+// @version 2
 require_once __DIR__ . '/site-paths.php';
 require_once PS_ROOT . '/config/env.php';
 load_env();
