@@ -45,6 +45,49 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+// ── Server-side idle timeout ─────────────────────────────────────────────
+// Enforces session expiry on the server regardless of browser cookie behaviour.
+// This prevents browser session-restore from keeping admin sessions alive
+// indefinitely when the user did not tick "Stay logged in for 30 days".
+//
+// Rules:
+//   • Admin / Super Admin : idle timeout = 2 hours  (privileged access)
+//   • Faculty             : idle timeout = 8 hours  (normal working day)
+//   • No session at all   : skip (nothing to expire)
+//   • Remember-me cookie present : skip (token-based auth handles its own expiry)
+//
+// The timeout only fires when there is NO remember-me cookie.
+// If the cookie exists, remember_me_restore() below will re-establish the
+// session from the token, which carries its own 30-day expiry.
+
+if (empty($_COOKIE[REMEMBER_ME_COOKIE ?? 'pupsync_remember'])) {
+    $now = time();
+
+    if (!empty($_SESSION['admin'])) {
+        $idle_limit = 2 * 3600; // 2 hours for admin/Super Admin
+    } elseif (!empty($_SESSION['faculty_id'])) {
+        $idle_limit = 8 * 3600; // 8 hours for faculty
+    } else {
+        $idle_limit = null;
+    }
+
+    if ($idle_limit !== null) {
+        $last_activity = (int)($_SESSION['_last_activity'] ?? $now);
+        if (($now - $last_activity) > $idle_limit) {
+            // Session has been idle too long — destroy it cleanly
+            session_unset();
+            session_destroy();
+            session_start(); // fresh session for the redirect
+        } else {
+            $_SESSION['_last_activity'] = $now; // refresh the timestamp
+        }
+    } elseif (isset($_SESSION)) {
+        // No role yet (login page, etc.) — still track last activity
+        // so the timestamp is ready the moment a role is set
+        $_SESSION['_last_activity'] = $now;
+    }
+}
+
 // ── Admin session re-validation ─────────────────────────────────────────
 // Ends admin sessions whose account was deleted, locked, or had its
 // credentials changed by a Super Admin. No-op for visitors/faculty/students.
